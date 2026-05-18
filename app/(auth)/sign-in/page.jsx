@@ -5,8 +5,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import GoogleSignIn from "@/components/ui/google-sign-in";
-import MicrosoftSignin from "@/components/ui/entra-sign-in";
+import GoogleSignIn from "@/components/google-sign-in";
+import MicrosoftSignin from "@/components/entra-sign-in";
 const SignIn = () => {
   return (
     <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">
