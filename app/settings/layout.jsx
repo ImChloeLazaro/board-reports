@@ -2,7 +2,7 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import NavigationHeader from "@/components/navigation-header";
 export const metadata = {
-    title: "Dashboard",
+    title: "Settings",
 };
 
 export default function RootLayout({ children }) {

@@ -9,9 +9,11 @@ export default function RootLayout({ children }) {
     return (
         <SidebarProvider>
             <AppSidebar />
-            <main className="w-full">
-                <NavigationHeader />
-                {children}
+            <main className="flex flex-col w-full h-screen overflow-hidden">
+                <NavigationHeader /> 
+                <div className="flex-1 overflow-hidden p-3">
+                    {children}
+                </div>
             </main>
         </SidebarProvider>
     );

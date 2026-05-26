@@ -19,8 +19,8 @@ export const nav = [
         icon: LayoutDashboard,
         defaultOpen: true,
         children: [
-          { label: "Dashboard-YoY (Act + FCT vs Bud)", url: "/profit-loss", active: true },
-          { label: "Dashboard-YoY", url: "/dashboard" },
+          { label: "Dashboard-YoY (Act + FCT vs Bud)", url: "/dashboard", active: true },
+          { label: "Dashboard-YoY", url: "/profit-loss" },
           { label: "Dashboard-Month-on-Month", url: "#" },
           { label: "Dashboard-YTD", url: "#" },
           { label: "Revenue Dashboard A+S", url: "#" },
