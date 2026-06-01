@@ -15,6 +15,7 @@ import { SidebarTrigger } from "./ui/sidebar"
 
 
 import { handleSignOut } from "@/actions/auth"
+import { ReportingMonth } from "@/components/reporting-month"
 
 const NavigationHeader = async () => {
 
@@ -31,16 +32,13 @@ const NavigationHeader = async () => {
         </div>
       </div>
       <aside className="flex gap-3">
-        {/* filter options */}
-        <div>
-          {/* reporting period, date range, etc. */}
-        </div>
+        <ReportingMonth />
         <div className="border bg-gray-100 rounded-sm px-3 py-1 flex items-center gap-4">
           <span className="text-sm ">Signed in as</span>
           <div className="flex items-center gap-2 cursor-pointer bg-white border rounded-sm p-1">
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <span className="text-sm font-medium">{session?.user?.name || "User"}</span>
+              <DropdownMenuTrigger className="text-sm font-medium">
+                {session?.user?.name || "User"}
               </DropdownMenuTrigger>
               <DropdownMenuContent>
                 <DropdownMenuGroup>
