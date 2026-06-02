@@ -23,24 +23,27 @@ const NavigationHeader = async () => {
   if (!session) redirect("/sign-in");
 
   return (
-    <nav className="border-b-4 border-b-blue-600 px-4 py-3 flex items-center justify-between">
-      <div className="flex items-center">
-        <SidebarTrigger />
-        <div className="flex flex-col">
-          <span className="text-sm font-semibold">Board Report — Aretex Pty Ltd</span>
-          <span className="text-xs text-gray-500 italic">Driven by Technology, Delivered by People</span>
+    <header>
+      <nav className="flex items-center justify-between bg-white px-4 py-3 shadow-xs dark:bg-card">
+        <div className="flex items-center gap-3">
+          <SidebarTrigger />
+          <div className="flex flex-col">
+            <span className="text-sm font-semibold text-foreground">Board Report — Aretex Pty Ltd</span>
+            <span className="text-xs italic text-muted-foreground">Driven by Technology, Delivered by People</span>
+          </div>
         </div>
-      </div>
-      <aside className="flex gap-3">
-        <ReportingMonth />
-        <div className="border bg-gray-100 rounded-sm px-3 py-1 flex items-center gap-4">
-          <span className="text-sm ">Signed in as</span>
-          <div className="flex items-center gap-2 cursor-pointer bg-white border rounded-sm p-1">
+        <aside className="flex items-center gap-3">
+          <ReportingMonth />
+          <div className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-1.5">
+            <span className="text-xs text-muted-foreground">Signed in as</span>
             <DropdownMenu>
-              <DropdownMenuTrigger className="text-sm font-medium">
+              <DropdownMenuTrigger className="flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+                <span className="flex size-5 items-center justify-center rounded-full bg-apple-orange text-[10px] font-bold text-white">
+                  {session?.user?.name?.charAt(0)?.toUpperCase() || "U"}
+                </span>
                 {session?.user?.name || "User"}
               </DropdownMenuTrigger>
-              <DropdownMenuContent>
+              <DropdownMenuContent align="end">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>My Account</DropdownMenuLabel>
                   <DropdownMenuItem>Profile</DropdownMenuItem>
@@ -49,7 +52,7 @@ const NavigationHeader = async () => {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
                   <form action={handleSignOut}>
-                    <button type="submit" className="w-full text-left text-red-500">
+                    <button type="submit" className="w-full text-left text-apple-red">
                       Sign out
                     </button>
                   </form>
@@ -57,9 +60,10 @@ const NavigationHeader = async () => {
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-        </div>
-      </aside>
-    </nav>
+        </aside>
+      </nav>
+      <div className="rainbow-divider" />
+    </header>
   )
 }
 

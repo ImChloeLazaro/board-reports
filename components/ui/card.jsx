@@ -2,9 +2,19 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+const accentVariants = {
+  green: "card-accent-green",
+  yellow: "card-accent-yellow",
+  orange: "card-accent-orange",
+  red: "card-accent-red",
+  purple: "card-accent-purple",
+  blue: "card-accent-blue",
+}
+
 function Card({
   className,
   size = "default",
+  accent,
   ...props
 }) {
   return (
@@ -13,6 +23,7 @@ function Card({
       data-size={size}
       className={cn(
         "group/card flex flex-col gap-6 overflow-hidden rounded-xl bg-card py-6 text-sm text-card-foreground shadow-xs ring-1 ring-foreground/10 has-[>img:first-child]:pt-0 data-[size=sm]:gap-4 data-[size=sm]:py-4 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
+        accent && accentVariants[accent],
         className
       )}
       {...props} />

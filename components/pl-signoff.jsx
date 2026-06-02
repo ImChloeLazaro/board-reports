@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import * as XLSX from "xlsx";
 import Link from "next/link";
@@ -45,7 +45,11 @@ export default function PLSignoff({ userName }) {
   const [preparer, setPreparer] = useState(null);
   const [approver, setApprover] = useState(null);
   const [uploading, setUploading] = useState(false);
-  const [parsed, setParsed] = useState(() => getUpload("pnl"));
+  const [parsed, setParsed] = useState(null);
+
+  // Read persisted upload from localStorage after mount — intentional
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { setParsed(getUpload("pnl")); }, []);
 
   const prevMonth = useRef(month);
   if (prevMonth.current !== month) {

@@ -280,3 +280,4 @@ export default function COAView({ accounts, totalPages, currentPage }) {
     </div>
   )
 }
+ 
