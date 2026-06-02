@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { updateUserAccess } from "@/lib/actions/user"
+import { updateUserAccess } from "@/lib/actions/user-actions"
 
 const ROLES = ["Preparer", "Reviewer", "Approver", "Principal", "Admin"]
 const STATUSES = ["Active", "Inactive"]

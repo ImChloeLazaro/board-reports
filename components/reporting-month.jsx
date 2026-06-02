@@ -8,12 +8,19 @@ const LABELS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
 ]
 
-function fiscalYearMonths() {
-  const now = new Date()
-  const year = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1
+function fyStartFor(monthValue) {
+  if (!monthValue) {
+    const now = new Date()
+    return now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1
+  }
+  const [y, m] = monthValue.split("-").map(Number)
+  return m >= 7 ? y : y - 1
+}
+
+function fiscalYearMonths(yearStart) {
   return LABELS.map((label, i) => {
     const m = i < 6 ? i + 7 : i - 6
-    const y = i < 6 ? year : year + 1
+    const y = i < 6 ? yearStart : yearStart + 1
     const value = `${y}-${String(m).padStart(2, "0")}`
     return { value, label: `${label} ${y}` }
   })
@@ -31,8 +38,8 @@ export function ReportingMonth() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
 
-  const months = useMemo(() => fiscalYearMonths(), [])
   const current = searchParams?.get("month") ?? defaultMonth()
+  const months = useMemo(() => fiscalYearMonths(fyStartFor(current)), [current])
 
   const createQueryString = useCallback(
     (name, value) => {
@@ -48,20 +55,22 @@ export function ReportingMonth() {
   )
 
   function handleChange(e) {
-    const value = e.target.value
-    router.push(`${pathname}?${createQueryString("month", value)}`)
+    router.push(`${pathname}?${createQueryString("month", e.target.value)}`)
   }
+
+  const currentInList = months.some((m) => m.value === current)
 
   return (
     <select
-      value={current}
+      value={currentInList ? current : ""}
       onChange={handleChange}
       className="border rounded px-2 py-1 text-sm bg-white"
     >
+      {!currentInList && (
+        <option value="" disabled>{current}</option>
+      )}
       {months.map((m) => (
-        <option key={m.value} value={m.value}>
-          {m.label}
-        </option>
+        <option key={m.value} value={m.value}>{m.label}</option>
       ))}
     </select>
   )

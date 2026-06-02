@@ -89,7 +89,7 @@ export const nav = [
         label: "Masterdata",
         icon: Database,
         children: [
-          { label: "Chart of Accounts", url: "#" },
+          { label: "Chart of Accounts", url: "/settings/chart-of-accounts" },
           { label: "Users", url: "/settings/roles" },
         ],
       },
@@ -106,7 +106,7 @@ export const nav = [
           { label: "Departmental Actual", url: "#" },
           { label: "Previous Year: P&L", url: "#" },
           { label: "Previous Year: Monthly Principal P&L", url: "#" },
-          { label: "Chart of Accounts", url: "#" },
+          { label: "Chart of Accounts", url: "/settings/chart-of-accounts" },
           { label: "Hours", url: "#" },
           { label: "Accounts Receivable", url: "/upload/account-receivable" },
           { label: "AR per Principal", url: "#" },

@@ -54,7 +54,7 @@ model Account {
 model Session {
   id           Int      @id @default(autoincrement()) 
   sessionToken String   @unique
-  userId       String // 👈 must match User.id type
+  userId       String
   expires      DateTime
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -72,8 +72,18 @@ model Role {
   id          Int      @id @default(autoincrement())
   name        String   @unique
   description String?
-  scope       String? // optional for now, will be used for ABAC later
+  scope       String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   users       User[]
+}
+
+model ChartAccount {
+  id                Int      @id @default(autoincrement())
+  accountCode       Int       @unique
+  account           String
+  accountType       String
+  presentationGroup String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 }
