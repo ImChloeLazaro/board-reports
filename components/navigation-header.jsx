@@ -21,6 +21,7 @@ const NavigationHeader = async () => {
 
   const session = await auth();
   if (!session) redirect("/sign-in");
+  if (session.user?.status === "BLOCKED") redirect("/banned");
 
   return (
     <header>
