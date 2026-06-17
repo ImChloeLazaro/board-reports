@@ -25,6 +25,10 @@ model User {
   sessions      Session[]
   roleId        Int?
   role          Role?      @relation(fields: [roleId], references: [id])
+
+  preparedReports AgedReceivableReport[] @relation("ReportPreparer")
+  reviewedReports AgedReceivableReport[] @relation("ReportReviewer")
+  approvedReports AgedReceivableReport[] @relation("ReportApprover")
 }
 
 enum UserStatus {
@@ -76,6 +80,54 @@ model Role {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   users       User[]
+}
+
+enum ReportStatus {
+  OPEN
+  FOR_REVIEW
+  APPROVED
+  REJECTED
+  CLOSED
+}
+
+model AgedReceivableReport {
+  id          String     @id @default(cuid())
+  companyName String?
+  reportingMonth String?
+
+  status      ReportStatus @default(OPEN)
+
+  preparerId  String?
+  preparer    User?      @relation("ReportPreparer", fields: [preparerId], references: [id])
+  reviewerId  String?
+  reviewer    User?      @relation("ReportReviewer", fields: [reviewerId], references: [id])
+  approverId  String?
+  approver    User?      @relation("ReportApprover", fields: [approverId], references: [id])
+
+  createdAt   DateTime   @default(now())
+
+  items       AgedReceivableItem[]
+}
+
+model AgedReceivableItem {
+  id        String @id @default(cuid())
+
+  reportId  String
+  report    AgedReceivableReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  contact   String
+
+  current   Decimal @db.Decimal(15,2)
+  less1Month Decimal @db.Decimal(15,2)
+
+  month1    Decimal @db.Decimal(15,2)
+  month2    Decimal @db.Decimal(15,2)
+  month3    Decimal @db.Decimal(15,2)
+
+  older     Decimal @db.Decimal(15,2)
+  total     Decimal @db.Decimal(15,2)
+
+  @@index([contact])
 }
 
 model ChartAccount {

@@ -268,6 +268,73 @@ const pnlUploadInput = {
   },
 };
 
+// ─── AR Aging Parser ──────────────────────────────────────────────────────────
+
+function findHeaderRow(rows) {
+  for (let i = 0; i < Math.min(rows.length, 20); i++) {
+    const row = rows[i];
+    if (!row) continue;
+    const cells = row.map((c) => String(c ?? "").toLowerCase().trim());
+    if (cells.some((c) => /contact|customer|name|account/i.test(c))) return i;
+  }
+  return -1;
+}
+
+function colIndex(row, patterns) {
+  for (const p of patterns) {
+    const idx = row.findIndex((c) => {
+      const s = String(c ?? "").toLowerCase().trim();
+      return typeof p === "string" ? s === p : p.test(s);
+    });
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+function parseNumber(v) {
+  if (v == null || v === "") return 0;
+  const n = typeof v === "number" ? v : Number(String(v).replace(/[^0-9.\-]/g, ""));
+  return isNaN(n) ? 0 : n;
+}
+
+function parseARFile(rows) {
+  const headerIdx = findHeaderRow(rows);
+  if (headerIdx === -1) throw new Error("Could not find header row");
+
+  const header = rows[headerIdx].map((c) => String(c ?? "").toLowerCase().trim());
+
+  const contactCol = colIndex(header, [/^contact/, /^customer/, /^name/, /^account/]);
+  const currentCol = colIndex(header, [/^current$/]);
+  const less1Col = colIndex(header, [/^1[-\s]?30/, /^0[-\s]?30/, /^less\s*1/, /^<\s*1/, /^<1\s*month/]);
+  const month1Col = colIndex(header, [/^31[-\s]?60/, /^30[-\s]?60/, /^1[-\s]?2\s*months/, /^1\s*month/]);
+  const month2Col = colIndex(header, [/^61[-\s]?90/, /^60[-\s]?90/, /^2[-\s]?3\s*months/, /^2\s*months/]);
+  const month3Col = colIndex(header, [/^91[-\s]?120/, /^90[-\s]?120/, /^3[-\s]?4\s*months/, /^3\s*months/]);
+  const olderCol = colIndex(header, [/^12[01]/, /^over\s*90/, /^91\+/, /^older/, />\s*90/]);
+  const totalCol = colIndex(header, [/^total$/]);
+
+  const items = [];
+  for (let i = headerIdx + 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row || !row[contactCol]) continue;
+    const contact = String(row[contactCol]).trim();
+    if (!contact || contact.toLowerCase().startsWith("total")) continue;
+
+    const current = parseNumber(row[currentCol]);
+    const less1Month = parseNumber(row[less1Col]);
+    const month1 = parseNumber(row[month1Col]);
+    const month2 = parseNumber(row[month2Col]);
+    const month3 = parseNumber(row[month3Col]);
+    const older = parseNumber(row[olderCol]);
+    const total = totalCol >= 0
+      ? parseNumber(row[totalCol])
+      : current + less1Month + month1 + month2 + month3 + older;
+
+    items.push({ contact, current, less1Month, month1, month2, month3, older, total });
+  }
+
+  return items;
+}
+
 export const ourFileRouter = {
   xlsxUploader: f({
     blob: {
@@ -385,6 +452,70 @@ export const ourFileRouter = {
         fileUrl: file.ufsUrl,
         fileName: file.name,
         sheets: allSheets,
+      };
+    }),
+
+  // ─── AR Aging Uploader ─────────────────────────────────────────────────────
+
+  arUploader: f({
+    blob: {
+      maxFileSize: "16MB",
+      maxFileCount: 1,
+    },
+  })
+    .input({
+      _input: { reportingMonth: "" },
+      _output: { reportingMonth: "" },
+      parseAsync: async (input) => {
+        return { reportingMonth: input?.reportingMonth || "" };
+      },
+    })
+    .middleware(async (opts) => {
+      const session = await auth();
+      if (!session?.user) throw new UploadThingError("Unauthorized");
+      return { userId: session.user.id, reportingMonth: opts.input.reportingMonth };
+    })
+    .onUploadComplete(async ({ metadata, file }) => {
+      console.log(`\n🚀 AR upload triggered by userId: ${metadata.userId}`);
+      console.log(`   File : ${file.name}`);
+      console.log(`   URL  : ${file.ufsUrl}`);
+
+      const response = await fetch(file.ufsUrl);
+      const arrayBuffer = await response.arrayBuffer();
+      const workbook = XLSX.read(arrayBuffer, { type: "array" });
+      const sheetName = workbook.SheetNames[0];
+      const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "" });
+
+      console.log(`\n📋 Raw rows (first 5):`);
+      for (let i = 0; i < Math.min(rows.length, 5); i++) {
+        console.log(`   [${i}]`, JSON.stringify(rows[i]));
+      }
+
+      const headerIdx = findHeaderRow(rows);
+      const header = headerIdx >= 0 ? rows[headerIdx].map((c) => String(c ?? "").toLowerCase().trim()) : [];
+      console.log(`\n🔍 Header row [${headerIdx}]:`, header);
+
+      const items = parseARFile(rows);
+      console.log(`\n📦 Parsed ${items.length} items:`);
+      let sumTotal = 0;
+      for (const item of items) {
+        const calcTotal = item.current + item.less1Month + item.month1 + item.month2 + item.month3 + item.older;
+        const match = Math.abs(calcTotal - item.total) < 0.01;
+        if (!match) console.warn(`   ⚠️  ${item.contact}: sum of buckets (${calcTotal.toFixed(2)}) != total (${item.total.toFixed(2)})`);
+        sumTotal += item.total;
+        console.log(`   ${item.contact.padEnd(28)} ${String(item.current.toFixed(2)).padStart(10)} ${String(item.less1Month.toFixed(2)).padStart(10)} ${String(item.month1.toFixed(2)).padStart(10)} ${String(item.month2.toFixed(2)).padStart(10)} ${String(item.month3.toFixed(2)).padStart(10)} ${String(item.older.toFixed(2)).padStart(10)} ${String(item.total.toFixed(2)).padStart(12)}`);
+      }
+      console.log(`\n   Grand total: $${sumTotal.toFixed(2)}`);
+
+      const now = new Date();
+      const reportingMonth = metadata.reportingMonth || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+      return {
+        items,
+        itemCount: items.length,
+        fileName: file.name,
+        fileUrl: file.ufsUrl,
+        reportingMonth,
       };
     }),
 };
