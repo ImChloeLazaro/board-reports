@@ -24,9 +24,7 @@ import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { DataTable } from "@/components/data-table";
 import { FloatingActionBar } from "@/components/floating-action-bar";
 
-import { IoMdInformationCircleOutline } from "react-icons/io";
-import { FcUpload } from "react-icons/fc";
-import { Loader2 } from "lucide-react";
+import { Loader2, Info, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { UploadButton } from "@/lib/uploadthing";
@@ -108,7 +106,7 @@ export default function ARSignoff({ user }) {
   const getRowId = useCallback((row, index) => row.id ?? String(index), []);
 
   const displayMonth = savedReport?.reportingMonth || parsedData?.reportingMonth || dbReport?.reportingMonth || month;
-  const displayStatus = savedReport?.status || dbReport?.status || (parsedData ? "PREPARER REVIEW" : "-");
+  const displayStatus = savedReport?.status || dbReport?.status || (parsedData ? "PENDING SAVE" : "-");
   const displayPreparer = savedReport?.preparer || dbReport?.preparer || (parsedData ? user?.name || user?.email : "-");
   const displayApprover = savedReport?.approver || dbReport?.approver || "-";
 
@@ -127,11 +125,15 @@ export default function ARSignoff({ user }) {
 
   async function handleSave() {
     if (!parsedData) return;
-    const report = await saveReport(parsedData);
-    if (report) {
-      setSavedReport(report);
-      setParsedData(null);
-      setSelectedRowKeys({});
+    try {
+      const report = await saveReport(parsedData);
+      if (report) {
+        setSavedReport(report);
+        setParsedData(null);
+        setSelectedRowKeys({});
+      }
+    } catch (err) {
+      toast.error("Failed to save report", { description: err.message });
     }
   }
 
@@ -143,7 +145,12 @@ export default function ARSignoff({ user }) {
       const remaining = parsedData.items.filter((_, i) => !selectedRowKeys[String(i)]);
       setParsedData({ ...parsedData, items: remaining, itemCount: remaining.length });
     } else {
-      await deleteItems(keys);
+      try {
+        await deleteItems(keys);
+      } catch (err) {
+        toast.error("Failed to delete items", { description: err.message });
+        return;
+      }
     }
     setSelectedRowKeys({});
   }
@@ -293,7 +300,7 @@ export default function ARSignoff({ user }) {
       <div className="shrink-0">
         <Item variant="outline" size="sm">
           <ItemMedia>
-            <IoMdInformationCircleOutline className="size-5" />
+            <Info className="size-5" />
           </ItemMedia>
           <ItemContent>
             <ItemTitle className="text-sm text-gray-700">
@@ -325,7 +332,7 @@ export default function ARSignoff({ user }) {
                   );
                   if (ready) return (
                     <div className="flex items-center gap-2 m-2">
-                      <FcUpload className="size-5" />
+                      <Upload className="size-5" />
                       <h5>Upload Accounts Receivable file</h5>
                     </div>
                   );

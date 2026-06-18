@@ -39,23 +39,19 @@ function monthIdFromHeader(h) {
 //   rows: string[][] from XLSX.utils.sheet_to_json(sheet, { header: 1 })
 //   Returns: { accounts, monthCols, headerRowIndex, fyCol, fy25Col } or null
 
-function parseFinancialUpload(rows) {
-  // 1. Find the header row — first row (within first 25) that has a cell == "account"
-  let headerIdx = -1;
+function findPLHeaderRow(rows) {
   for (let i = 0; i < Math.min(rows.length, 25); i++) {
-    if (rows[i] && rows[i].some((c) => typeof c === "string" && c.trim().toLowerCase() === "account")) {
-      headerIdx = i;
-      break;
+    if (rows[i]?.some((c) => typeof c === "string" && c.trim().toLowerCase() === "account")) {
+      return i;
     }
   }
-  if (headerIdx === -1) return null;
+  return -1;
+}
 
-  const headers = rows[headerIdx];
-
-  // 2. Identify FY2026, FY2025, and per-month columns
-  let fyCol = -1;    // FY2026 annual total column
-  let fy25Col = -1;  // FY2025 prior year column
-  const monthCols = []; // [{ col: Number, monthId: "YYYY-MM" }]
+function identifyPLColumns(headers, rows, headerIdx) {
+  let fyCol = -1;
+  let fy25Col = -1;
+  const monthCols = [];
 
   for (let j = 0; j < headers.length; j++) {
     const h = headers[j];
@@ -67,8 +63,6 @@ function parseFinancialUpload(rows) {
     if (mid) monthCols.push({ col: j, monthId: mid });
   }
 
-  // 3. If no month columns on the header row, try the row above (some templates put
-  //    month dates one row above the "Account" label row)
   if (monthCols.length === 0 && headerIdx > 0) {
     const above = rows[headerIdx - 1] || [];
     for (let j = 0; j < above.length; j++) {
@@ -77,7 +71,10 @@ function parseFinancialUpload(rows) {
     }
   }
 
-  // 4. Parse every account row below the header
+  return { fyCol, fy25Col, monthCols };
+}
+
+function parseAccountRows(rows, headerIdx, fyCol, fy25Col, monthCols) {
   const accounts = [];
   for (let i = headerIdx + 1; i < rows.length; i++) {
     const row = rows[i];
@@ -91,7 +88,6 @@ function parseFinancialUpload(rows) {
     const fy2026 = fyCol >= 0 && typeof row[fyCol] === "number" ? row[fyCol] : null;
     const fy2025 = fy25Col >= 0 && typeof row[fy25Col] === "number" ? row[fy25Col] : null;
 
-    // Per-month values keyed by "YYYY-MM"
     const months = {};
     for (const mc of monthCols) {
       if (typeof row[mc.col] === "number") {
@@ -101,6 +97,16 @@ function parseFinancialUpload(rows) {
 
     accounts.push({ name, fy2025, fy2026, months });
   }
+  return accounts;
+}
+
+function parseFinancialUpload(rows) {
+  const headerIdx = findPLHeaderRow(rows);
+  if (headerIdx === -1) return null;
+
+  const headers = rows[headerIdx];
+  const { fyCol, fy25Col, monthCols } = identifyPLColumns(headers, rows, headerIdx);
+  const accounts = parseAccountRows(rows, headerIdx, fyCol, fy25Col, monthCols);
 
   return { accounts, monthCols, headerRowIndex: headerIdx, fyCol, fy25Col };
 }
@@ -165,108 +171,7 @@ function buildBuckets(accounts) {
   return buckets;
 }
 
-// ─── Pretty console logger ────────────────────────────────────────────────────
-
-function logParseResult(fileName, sheetName, parsed) {
-  const { accounts, monthCols, headerRowIndex, fyCol, fy25Col } = parsed;
-
-  console.log("\n" + "═".repeat(60));
-  console.log(`📊  XLSX PARSE RESULT`);
-  console.log(`    File  : ${fileName}`);
-  console.log(`    Sheet : ${sheetName}`);
-  console.log("═".repeat(60));
-
-  console.log(`\n📍 Structure detected:`);
-  console.log(`   Header row index : ${headerRowIndex}`);
-  console.log(`   FY2026 col index : ${fyCol >= 0 ? fyCol : "not found"}`);
-  console.log(`   FY2025 col index : ${fy25Col >= 0 ? fy25Col : "not found"}`);
-  console.log(`   Monthly columns  : ${monthCols.length > 0 ? monthCols.map((m) => m.monthId).join(", ") : "none"}`);
-
-  console.log(`\n📋 Accounts parsed: ${accounts.length} rows`);
-  for (const acc of accounts) {
-    const monthSummary = Object.entries(acc.months)
-      .map(([k, v]) => `${k}: ${v.toLocaleString()}`)
-      .join(" | ");
-    console.log(
-      `   • ${acc.name.padEnd(40)} FY26: ${acc.fy2026 != null ? String(acc.fy2026.toLocaleString()).padStart(12) : "         —"}` +
-      (monthSummary ? `  [${monthSummary}]` : "")
-    );
-  }
-
-  const buckets = buildBuckets(accounts);
-  console.log(`\n💰 P&L Bucket Summary:`);
-  for (const [group, data] of Object.entries(buckets)) {
-    console.log(`   ${group.padEnd(30)} $${data.actual.toLocaleString()}`);
-    for (const a of data.accounts) {
-      console.log(`      └─ ${a.name.padEnd(36)} $${a.value.toLocaleString()}`);
-    }
-  }
-
-  console.log("\n" + "═".repeat(60) + "\n");
-}
-
 // ─── File router ──────────────────────────────────────────────────────────────
-
-async function savePnLToDb({ metadata, fileName, fileUrl, allSheets, type }) {
-  const allMonthIds = Object.values(allSheets).flatMap((s) => s.monthsDetected);
-  const latestMonth = allMonthIds.sort().pop() || "";
-  const fiscalYear = allMonthIds.some((m) => m.startsWith("2026")) ? 2026 : 2025;
-
-  await prisma.$transaction(async (tx) => {
-    const upload = await tx.pnLUpload.create({
-      data: {
-        type,
-        fileName,
-        fileUrl,
-        month: latestMonth,
-        fiscalYear,
-        uploadedBy: metadata.userId,
-      },
-    });
-
-    for (const data of Object.values(allSheets)) {
-      for (const acc of data.accounts) {
-        await tx.pnLAccount.create({
-          data: {
-            uploadId: upload.id,
-            name: acc.name,
-            fy2025: acc.fy2025,
-            fy2026: acc.fy2026,
-            group: inferGroup(acc.name),
-            monthValues: {
-              create: Object.entries(acc.months).map(([monthId, value]) => ({
-                monthId,
-                value,
-              })),
-            },
-          },
-        });
-      }
-
-      for (const [groupName, bucket] of Object.entries(data.buckets)) {
-        await tx.pnLBucket.create({
-          data: {
-            uploadId: upload.id,
-            groupName,
-            total: bucket.actual,
-            type: "actual",
-          },
-        });
-      }
-    }
-  });
-}
-
-const pnlUploadInput = {
-  _input: { type: "" },
-  _output: { type: "" },
-  parseAsync: async (input) => {
-    if (!input || typeof input.type !== "string") {
-      throw new UploadThingError("Input must include a type field");
-    }
-    return { type: input.type };
-  },
-};
 
 // ─── AR Aging Parser ──────────────────────────────────────────────────────────
 
@@ -348,111 +253,44 @@ export const ourFileRouter = {
       return { userId: session.user.id };
     })
     .onUploadComplete(async ({ metadata, file }) => {
-      console.log(`\n🚀 Upload triggered by userId: ${metadata.userId}`);
-      console.log(`   File name : ${file.name}`);
-      console.log(`   File URL  : ${file.ufsUrl}`);
+      try {
+        const response = await fetch(file.ufsUrl);
+        if (!response.ok) throw new Error(`Failed to fetch file: ${response.status}`);
+        const arrayBuffer = await response.arrayBuffer();
+        const workbook = XLSX.read(arrayBuffer, { type: "array" });
 
-      const response = await fetch(file.ufsUrl);
-      const arrayBuffer = await response.arrayBuffer();
-      const workbook = XLSX.read(arrayBuffer, { type: "array" });
+        const allSheets = {};
 
-      const allSheets = {};
+        for (const sheetName of workbook.SheetNames) {
+          const sheet = workbook.Sheets[sheetName];
+          const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
 
-      for (const sheetName of workbook.SheetNames) {
-        const sheet = workbook.Sheets[sheetName];
-        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+          const parsed = parseFinancialUpload(rows);
 
-        const parsed = parseFinancialUpload(rows);
+          if (!parsed) continue;
 
-        if (!parsed) {
-          console.warn(`⚠️  Sheet "${sheetName}" — no "Account" header row found, skipping.`);
-          continue;
+          const buckets = buildBuckets(parsed.accounts);
+
+          allSheets[sheetName] = {
+            accountCount: parsed.accounts.length,
+            monthsDetected: parsed.monthCols.map((m) => m.monthId),
+            hasFY2026: parsed.fyCol >= 0,
+            hasFY2025: parsed.fy25Col >= 0,
+            accounts: parsed.accounts,
+            buckets,
+          };
         }
 
-        logParseResult(file.name, sheetName, parsed);
-
-        const buckets = buildBuckets(parsed.accounts);
-
-        allSheets[sheetName] = {
-          accountCount: parsed.accounts.length,
-          monthsDetected: parsed.monthCols.map((m) => m.monthId),
-          hasFY2026: parsed.fyCol >= 0,
-          hasFY2025: parsed.fy25Col >= 0,
-          accounts: parsed.accounts,
-          buckets,
+        return {
+          uploadedBy: metadata.userId,
+          fileUrl: file.ufsUrl,
+          fileName: file.name,
+          sheets: allSheets,
         };
+      } catch (err) {
+        console.error("[XLSX Upload] Processing failed:", err);
+        throw new UploadThingError(`Failed to process file: ${err.message}`);
       }
-
-      return {
-        uploadedBy: metadata.userId,
-        fileUrl: file.ufsUrl,
-        fileName: file.name,
-        sheets: allSheets,
-      };
-    }),
-
-  pnlUploader: f({
-    blob: {
-      maxFileSize: "16MB",
-      maxFileCount: 1,
-    },
-  })
-    .input(pnlUploadInput)
-    .middleware(async (opts) => {
-      const session = await auth();
-      if (!session?.user) throw new UploadThingError("Unauthorized");
-      return { userId: session.user.id, type: opts.input.type };
-    })
-    .onUploadComplete(async ({ metadata, file }) => {
-      console.log(`\n🚀 P&L upload triggered by userId: ${metadata.userId}`);
-
-      const response = await fetch(file.ufsUrl);
-      const arrayBuffer = await response.arrayBuffer();
-      const workbook = XLSX.read(arrayBuffer, { type: "array" });
-
-      const allSheets = {};
-
-      for (const sheetName of workbook.SheetNames) {
-        const sheet = workbook.Sheets[sheetName];
-        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
-
-        const parsed = parseFinancialUpload(rows);
-
-        if (!parsed) {
-          console.warn(`⚠️  Sheet "${sheetName}" — no "Account" header row found, skipping.`);
-          continue;
-        }
-
-        logParseResult(file.name, sheetName, parsed);
-
-        const buckets = buildBuckets(parsed.accounts);
-
-        allSheets[sheetName] = {
-          accountCount: parsed.accounts.length,
-          monthsDetected: parsed.monthCols.map((m) => m.monthId),
-          hasFY2026: parsed.fyCol >= 0,
-          hasFY2025: parsed.fy25Col >= 0,
-          accounts: parsed.accounts,
-          buckets,
-        };
-      }
-
-      await savePnLToDb({
-        metadata,
-        fileName: file.name,
-        fileUrl: file.ufsUrl,
-        allSheets,
-        type: metadata.type,
-      });
-
-      console.log(`💾 P&L data saved to database (type: ${metadata.type})`);
-
-      return {
-        uploadedBy: metadata.userId,
-        fileUrl: file.ufsUrl,
-        fileName: file.name,
-        sheets: allSheets,
-      };
     }),
 
   // ─── AR Aging Uploader ─────────────────────────────────────────────────────
@@ -476,46 +314,94 @@ export const ourFileRouter = {
       return { userId: session.user.id, reportingMonth: opts.input.reportingMonth };
     })
     .onUploadComplete(async ({ metadata, file }) => {
-      console.log(`\n🚀 AR upload triggered by userId: ${metadata.userId}`);
-      console.log(`   File : ${file.name}`);
-      console.log(`   URL  : ${file.ufsUrl}`);
+      try {
+        const response = await fetch(file.ufsUrl);
+        if (!response.ok) throw new Error(`Failed to fetch file: ${response.status}`);
+        const arrayBuffer = await response.arrayBuffer();
+        const workbook = XLSX.read(arrayBuffer, { type: "array" });
+        const sheetName = workbook.SheetNames[0];
+        const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "" });
 
-      const response = await fetch(file.ufsUrl);
-      const arrayBuffer = await response.arrayBuffer();
-      const workbook = XLSX.read(arrayBuffer, { type: "array" });
-      const sheetName = workbook.SheetNames[0];
-      const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "" });
+        const items = parseARFile(rows);
 
-      console.log(`\n📋 Raw rows (first 5):`);
-      for (let i = 0; i < Math.min(rows.length, 5); i++) {
-        console.log(`   [${i}]`, JSON.stringify(rows[i]));
+        const now = new Date();
+        const reportingMonth = metadata.reportingMonth || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+        return {
+          items,
+          itemCount: items.length,
+          fileName: file.name,
+          fileUrl: file.ufsUrl,
+          reportingMonth,
+        };
+      } catch (err) {
+        console.error("[AR Upload] Processing failed:", err);
+        throw new UploadThingError(`Failed to process AR file: ${err.message}`);
       }
+    }),
 
-      const headerIdx = findHeaderRow(rows);
-      const header = headerIdx >= 0 ? rows[headerIdx].map((c) => String(c ?? "").toLowerCase().trim()) : [];
-      console.log(`\n🔍 Header row [${headerIdx}]:`, header);
+  // ─── PL Uploader ────────────────────────────────────────────────────────────
 
-      const items = parseARFile(rows);
-      console.log(`\n📦 Parsed ${items.length} items:`);
-      let sumTotal = 0;
-      for (const item of items) {
-        const calcTotal = item.current + item.less1Month + item.month1 + item.month2 + item.month3 + item.older;
-        const match = Math.abs(calcTotal - item.total) < 0.01;
-        if (!match) console.warn(`   ⚠️  ${item.contact}: sum of buckets (${calcTotal.toFixed(2)}) != total (${item.total.toFixed(2)})`);
-        sumTotal += item.total;
-        console.log(`   ${item.contact.padEnd(28)} ${String(item.current.toFixed(2)).padStart(10)} ${String(item.less1Month.toFixed(2)).padStart(10)} ${String(item.month1.toFixed(2)).padStart(10)} ${String(item.month2.toFixed(2)).padStart(10)} ${String(item.month3.toFixed(2)).padStart(10)} ${String(item.older.toFixed(2)).padStart(10)} ${String(item.total.toFixed(2)).padStart(12)}`);
+  plUploader: f({
+    blob: {
+      maxFileSize: "16MB",
+      maxFileCount: 1,
+    },
+  })
+    .middleware(async () => {
+      const session = await auth();
+      if (!session?.user) throw new UploadThingError("Unauthorized");
+      return { userId: session.user.id };
+    })
+    .onUploadComplete(async ({ metadata, file }) => {
+      try {
+        const response = await fetch(file.ufsUrl);
+        if (!response.ok) throw new Error(`Failed to fetch file: ${response.status}`);
+        const arrayBuffer = await response.arrayBuffer();
+        const workbook = XLSX.read(arrayBuffer, { type: "array" });
+
+        const allItems = [];
+
+        for (const sheetName of workbook.SheetNames) {
+          const sheet = workbook.Sheets[sheetName];
+          const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+
+          const parsed = parseFinancialUpload(rows);
+          if (!parsed) continue;
+
+          for (const acc of parsed.accounts) {
+            const group = inferGroup(acc.name);
+            if (!group) continue;
+
+            let category;
+            if (group === "Cost of Sales") category = "COST_OF_SALES";
+            else if (["ATS", "Admin Support", "Bookkeeping - Recurring", "Consulting", "DMS - Other", "DMS - POS Works", "Implementation and cleanup", "Write-offs", "Other Revenue"].includes(group)) category = "TRADING_INCOME";
+            else category = "OPERATING_EXPENSES";
+
+            const monthlyValues = parsed.monthCols
+              .filter((mc) => acc.months[mc.monthId] != null)
+              .map((mc) => ({
+                period: mc.monthId,
+                amount: acc.months[mc.monthId],
+              }));
+
+            allItems.push({
+              accountName: acc.name,
+              category,
+              monthlyValues,
+            });
+          }
+        }
+
+        return {
+          items: allItems,
+          itemCount: allItems.length,
+          fileName: file.name,
+          fileUrl: file.ufsUrl,
+        };
+      } catch (err) {
+        console.error("[PL Upload] Processing failed:", err);
+        throw new UploadThingError(`Failed to process P&L file: ${err.message}`);
       }
-      console.log(`\n   Grand total: $${sumTotal.toFixed(2)}`);
-
-      const now = new Date();
-      const reportingMonth = metadata.reportingMonth || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-
-      return {
-        items,
-        itemCount: items.length,
-        fileName: file.name,
-        fileUrl: file.ufsUrl,
-        reportingMonth,
-      };
     }),
 };

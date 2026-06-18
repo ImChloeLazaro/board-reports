@@ -8,15 +8,6 @@ const LABELS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
 ]
 
-function fyStartFor(monthValue) {
-  if (!monthValue) {
-    const now = new Date()
-    return now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1
-  }
-  const [y, m] = monthValue.split("-").map(Number)
-  return m >= 7 ? y : y - 1
-}
-
 function fiscalYearMonths(yearStart) {
   return LABELS.map((label, i) => {
     const m = i < 6 ? i + 7 : i - 6
@@ -39,7 +30,6 @@ export function ReportingMonth() {
   const searchParams = useSearchParams()
 
   const current = searchParams?.get("month") ?? defaultMonth()
-  const months = useMemo(() => fiscalYearMonths(fyStartFor(current)), [current])
 
   const createQueryString = useCallback(
     (name, value) => {
@@ -53,6 +43,16 @@ export function ReportingMonth() {
     },
     [searchParams],
   )
+
+  const months = useMemo(() => {
+    const result = []
+    const currentYear = new Date().getFullYear()
+    const years = Array.from({ length: 7 }, (_, i) => currentYear - 1 + i)
+    for (const y of years) {
+      result.push(...fiscalYearMonths(y))
+    }
+    return result
+  }, [])
 
   function handleChange(e) {
     router.push(`${pathname}?${createQueryString("month", e.target.value)}`)

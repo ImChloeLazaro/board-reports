@@ -69,7 +69,7 @@ export function AppSidebar() {
                             {item.children.map((child) => (
                               <SidebarMenuSubItem key={child.label}>
                                 <SidebarMenuSubButton asChild isActive={child.active}>
-                                  <Link href={child.url}>{child.label}</Link>
+                                  <Link href={child.url ?? "#"}>{child.label}</Link>
                                 </SidebarMenuSubButton>
                               </SidebarMenuSubItem>
                             ))}
