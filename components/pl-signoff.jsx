@@ -75,6 +75,7 @@ export default function PLSignoff({ user }) {
   function handleStatusUpdate(newStatus) {
     setPendingAction(newStatus);
     updateStatus({ reportId: activeReport.reportId, newStatus })
+      .then(() => setSavedReport(null))
       .finally(() => setPendingAction(null));
   }
 

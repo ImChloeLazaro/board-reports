@@ -257,7 +257,7 @@ export const ourFileRouter = {
         const response = await fetch(file.ufsUrl);
         if (!response.ok) throw new Error(`Failed to fetch file: ${response.status}`);
         const arrayBuffer = await response.arrayBuffer();
-        const workbook = XLSX.read(arrayBuffer, { type: "array" });
+        const workbook = XLSX.read(arrayBuffer, { type: "array", cellFormula: false });
 
         const allSheets = {};
 
@@ -318,7 +318,7 @@ export const ourFileRouter = {
         const response = await fetch(file.ufsUrl);
         if (!response.ok) throw new Error(`Failed to fetch file: ${response.status}`);
         const arrayBuffer = await response.arrayBuffer();
-        const workbook = XLSX.read(arrayBuffer, { type: "array" });
+        const workbook = XLSX.read(arrayBuffer, { type: "array", cellFormula: false });
         const sheetName = workbook.SheetNames[0];
         const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "" });
 
@@ -358,7 +358,7 @@ export const ourFileRouter = {
         const response = await fetch(file.ufsUrl);
         if (!response.ok) throw new Error(`Failed to fetch file: ${response.status}`);
         const arrayBuffer = await response.arrayBuffer();
-        const workbook = XLSX.read(arrayBuffer, { type: "array" });
+        const workbook = XLSX.read(arrayBuffer, { type: "array", cellFormula: false });
 
         const allItems = [];
 

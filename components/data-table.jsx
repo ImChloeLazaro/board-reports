@@ -17,16 +17,19 @@ import {
 } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
 
-export function DataTable({ columns, data, getRowId, onSelectedRowsChange, enableRowSelection = true }) {
-  const [rowSelection, setRowSelection] = useState({});
+export function DataTable({ columns, data, getRowId, onSelectedRowsChange, enableRowSelection = true, rowSelection: externalRowSelection }) {
+  const [internalRowSelection, setInternalRowSelection] = useState({});
+  const rowSelection = externalRowSelection ?? internalRowSelection;
+  const setRowSelection = externalRowSelection ? onSelectedRowsChange ?? (() => {}) : setInternalRowSelection;
   const prevDataRef = useRef(data);
 
   useEffect(() => {
     if (prevDataRef.current !== data) {
-      setRowSelection({});
+      const setter = externalRowSelection ? onSelectedRowsChange ?? (() => {}) : setInternalRowSelection;
+      setter({});
       prevDataRef.current = data;
     }
-  }, [data]);
+  }, [data, externalRowSelection, onSelectedRowsChange]);
 
   const selectionColumn = {
     id: "select",

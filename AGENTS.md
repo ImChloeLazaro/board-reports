@@ -85,6 +85,51 @@ Keys in `.env` (gitignored but contains real-looking values — do not commit): 
 
 `jsconfig.json` maps `@/*` to project root.
 
+## Dashboard Computation Formulas (from prototype)
+
+The prototype `Board_Report.html` defines these formulas for the YoY dashboard:
+
+### Aggregation
+Accounts are grouped into categories via `resolveGroup(name)`:
+- **REVENUE_SUBCATS**: Admin Support, ATS, Bookkeeping - Recurring, Consulting, DMS - Other, DMS - POS Works, Implementation and cleanup, Other Revenue, Write-offs
+- **Cost of Sales**: accounts mapped to this group
+- **Other Income**: accounts mapped to this group
+- **Operating Expenses**: accounts mapped to this group
+- **Income Tax**: accounts mapped to this group
+
+### P&L Computation (matches `bucketTotals` in `lib/pnl-utils.js`)
+```
+Revenue       = sum of all REVENUE_SUBCATS
+Gross Profit  = Revenue - Cost of Sales
+Operating P/L = Gross Profit + Other Income - Operating Expenses
+Net Profit    = Operating P/L - Income Tax
+```
+
+### Hybrid Act + FCT (prototype approach)
+Past months use actual P&L data; future months use forecast data. Per-month:
+```js
+function _hybridFcst(group, monthId) {
+  if (monthIndex <= currentMonthIndex) return pnlValue(group, monthId);
+  return forecastValue(group, monthId);
+}
+```
+Annual Act+FCT = sum of all 12 monthly hybrid values.
+
+### KPI Variance %
+Variance % = (actual - budget) / budget (hidden when budget is 0/null).
+For expenses: negative variance is favourable (under budget). For revenue: positive variance is favourable.
+
+### Variance color
+Favourable = green, Unfavourable = red. `variance(act, bud, fav)` function:
+- Revenue (fav='higher'): act >= bud → fav, else unfav
+- Expenses (fav='lower'): act <= bud → fav, else unfav
+
+### Current implementation vs prototype
+- `bucketTotals()` in `lib/pnl-utils.js` matches the prototype's `renderGroupedPnL()` computation exactly (Revenue → GP → Op → NP).
+- The `actFct = actual + Math.max(0, forecast - actual)` in the YoY page is a rough approximation — it doesn't match the prototype's per-month hybrid logic. To exactly match the prototype, you'd need month-level data and knowledge of which months are past vs future relative to the reporting month.
+- The prototype groups accounts by `resolveGroup(name)` (heuristic + COA + overrides). Our implementation uses `acc.category` from the DB (set in the `category` column during P&L upload).
+- FY2025 data in the prototype comes from the uploaded spreadsheet's "FY2025" column. Our current dashboard always sets `fy2025: 0`.
+
 ## Known Issues
 
 - `hooks/use-mobile.js` has a pre-existing lint error (setState called synchronously in effect). Do not reintroduce.

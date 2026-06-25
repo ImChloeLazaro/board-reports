@@ -1,8 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
-import { getUpload } from "@/lib/local-store";
-import { bucketTotals, fmtMoney, fmtPct, inferGroup, SAMPLE_ACCOUNTS } from "@/lib/pnl-utils";
+import { Suspense, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   BarChart,
   Bar,
@@ -10,12 +9,14 @@ import {
   YAxis,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
   CartesianGrid,
   Legend,
 } from "recharts";
+import { Loader2, AlertCircle } from "lucide-react";
+
+import { bucketTotals, fmtMoney, fmtPct } from "@/lib/pnl-utils";
+import { useYoYData } from "@/hooks/use-yoy-data";
+import { ReportingMonth } from "@/components/reporting-month";
 
 const REVENUE_GROUPS = [
   "Admin Support",
@@ -29,8 +30,6 @@ const REVENUE_GROUPS = [
   "Other Revenue",
 ];
 
-const COLORS = ["#091FBE", "#F29033", "#10B981", "#8B5CF6", "#EC4899", "#06B6D4", "#F59E0B", "#6366F1", "#14B8A6"];
-
 const MONTHS_LABEL = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -39,16 +38,15 @@ const MONTHS_LABEL = [
 function buildDetailedBuckets(accounts, forecastMap, budgetMap) {
   const buckets = {};
   for (const acc of accounts) {
-    const group = inferGroup(acc.name);
+    const group = acc.category;
     if (!group) continue;
     if (!buckets[group]) {
       buckets[group] = { actual: 0, budget: 0, forecast: 0, fy2025: 0, accounts: [] };
     }
-    const key = acc.name.toLowerCase();
     const actual = acc.fy2026 ?? 0;
     const fy2025 = acc.fy2025 ?? 0;
-    const forecast = forecastMap[key] ?? 0;
-    const budget = budgetMap[key] ?? actual;
+    const forecast = forecastMap[acc.name.toLowerCase()] ?? acc.forecast ?? 0;
+    const budget = budgetMap[acc.name.toLowerCase()] ?? acc.budget ?? actual;
 
     buckets[group].actual += actual;
     buckets[group].budget += budget;
@@ -67,9 +65,7 @@ function buildMonthlyData(accounts, budgetMap) {
       if (!monthBuckets[mid]) monthBuckets[mid] = { actual: 0, budget: 0 };
       monthBuckets[mid].actual += val;
       const key = acc.name.toLowerCase();
-      const monthlyBudget = budgetMap[key]
-        ? budgetMap[key] / 12
-        : 0;
+      const monthlyBudget = budgetMap[key] ? budgetMap[key] / 12 : 0;
       monthBuckets[mid].budget += monthlyBudget;
     }
   }
@@ -82,57 +78,29 @@ function buildMonthlyData(accounts, budgetMap) {
     }));
 }
 
-export default function YoYPage() {
-  const { buckets, totals, revenueItems, monthlyData, actFctTotal } = useMemo(() => {
-    const pnl = getUpload("pnl");
-    const budgetUpload = getUpload("budget");
-    const forecastUpload = getUpload("forecast");
+function YoYPage() {
+  const searchParams = useSearchParams();
+  const month = searchParams?.get("month") ?? null;
+
+  const { data: dashboardData, isLoading } = useYoYData(month);
+
+  const { buckets, totals, revenueItems, monthlyData } = useMemo(() => {
+    if (!dashboardData?.found) return { buckets: {}, totals: {}, revenueItems: [], monthlyData: [] };
+
+    const accounts = dashboardData.accounts;
 
     const budgetMap = {};
-    if (budgetUpload) {
-      for (const s of Object.values(budgetUpload.sheets)) {
-        for (const a of s.accounts) budgetMap[a.name.toLowerCase()] = a.fy2026;
-      }
+    for (const acc of accounts) {
+      if (acc.budget != null) budgetMap[acc.name.toLowerCase()] = acc.budget;
     }
 
     const forecastMap = {};
-    if (forecastUpload) {
-      for (const s of Object.values(forecastUpload.sheets)) {
-        for (const a of s.accounts) forecastMap[a.name.toLowerCase()] = a.fy2026;
-      }
-    }
-
-    const accounts = [];
-    if (pnl) {
-      for (const s of Object.values(pnl.sheets)) {
-        for (const a of s.accounts) {
-          const key = a.name.toLowerCase();
-          accounts.push({
-            name: a.name,
-            fy2026: a.fy2026,
-            fy2025: a.fy2025,
-            months: a.months || {},
-            budget: budgetMap[key] ?? a.fy2026 ?? null,
-            forecast: forecastMap[key] ?? null,
-          });
-        }
-      }
-    } else {
-      for (const a of SAMPLE_ACCOUNTS) {
-        const key = a.name.toLowerCase();
-        accounts.push({
-          ...a,
-          budget: budgetMap[key] ?? a.budget ?? a.fy2026,
-          forecast: forecastMap[key] ?? a.fy2026,
-          fy2025: Math.round((a.fy2026 || 0) * 0.92),
-        });
-      }
+    for (const acc of accounts) {
+      if (acc.forecast != null) forecastMap[acc.name.toLowerCase()] = acc.forecast;
     }
 
     const buckets = buildDetailedBuckets(accounts, forecastMap, budgetMap);
     const totals = bucketTotals(buckets);
-
-    const actFctTotal = totals.np + (totals.np - totals.npBud) * 0.3;
 
     const revenueItems = [];
     for (const g of REVENUE_GROUPS) {
@@ -149,8 +117,36 @@ export default function YoYPage() {
 
     const monthlyData = buildMonthlyData(accounts, budgetMap);
 
-    return { buckets, totals, revenueItems, monthlyData, actFctTotal };
-  }, []);
+    return { buckets, totals, revenueItems, monthlyData };
+  }, [dashboardData]);
+
+  if (isLoading) {
+    return (
+      <div className="flex h-full items-center justify-center">
+        <div className="flex items-center gap-2 text-gray-500">
+          <Loader2 className="size-5 animate-spin" />
+          <span>Loading dashboard\u2026</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!dashboardData?.found) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6">
+        <div className="rounded-full bg-amber-100 p-3">
+          <AlertCircle className="size-8 text-amber-600" />
+        </div>
+        <h2 className="text-xl font-semibold text-gray-800">No Data Available</h2>
+        <p className="text-center text-sm text-gray-500 max-w-md">
+          {dashboardData?.message || "No financial data found. Upload P&L data first."}
+        </p>
+        <div className="mt-2">
+          <ReportingMonth />
+        </div>
+      </div>
+    );
+  }
 
   const variance = totals.np - totals.npBud;
   const varPct = totals.npBud ? variance / totals.npBud : 0;
@@ -168,6 +164,21 @@ export default function YoYPage() {
   return (
     <div className="h-full overflow-auto p-6">
       <div className="mx-auto max-w-6xl space-y-5">
+        {/* Header with Reporting Month */}
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+              Year-on-Year Dashboard
+            </p>
+            <p className="text-sm text-gray-400">
+              {!dashboardData.hasBudget && "No budget data \u2022 "}
+              {!dashboardData.hasForecast && "No forecast data \u2022 "}
+              Reporting month: {dashboardData.reportingMonth || month || "-"}
+            </p>
+          </div>
+          <ReportingMonth />
+        </div>
+
         {/* Hero */}
         <div className="rounded-xl bg-gradient-to-br from-[#0F1B6B] to-[#091FBE] p-6 text-white shadow-lg">
           <p className="text-xs font-semibold uppercase tracking-wider opacity-80">
@@ -233,24 +244,22 @@ export default function YoYPage() {
             </h4>
             <p className="mb-3 text-xs italic text-gray-400">Actual vs Budget vs Forecast</p>
             <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={revenueItems}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 10 }}
-                    angle={-20}
-                    textAnchor="end"
-                    height={60}
-                  />
-                  <YAxis tick={{ fontSize: 10 }} />
-                  <Tooltip formatter={(v) => "$" + v.toLocaleString()} />
-                  <Legend wrapperStyle={{ fontSize: "11px" }} />
-                  <Bar dataKey="actual" name="Actual" fill="#091FBE" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="forecast" name="Forecast" fill="#F29033" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="budget" name="Budget" fill="#CBD5E1" radius={[3, 3, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+              {revenueItems.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={revenueItems}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-20} textAnchor="end" height={60} />
+                    <YAxis tick={{ fontSize: 10 }} />
+                    <Tooltip formatter={(v) => "$" + v.toLocaleString()} />
+                    <Legend wrapperStyle={{ fontSize: "11px" }} />
+                    <Bar dataKey="actual" name="Actual" fill="#091FBE" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="forecast" name="Forecast" fill="#F29033" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="budget" name="Budget" fill="#CBD5E1" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-full items-center justify-center text-sm text-gray-400">No revenue data</div>
+              )}
             </div>
           </div>
 
@@ -260,17 +269,21 @@ export default function YoYPage() {
             </h4>
             <p className="mb-3 text-xs italic text-gray-400">Actual vs Budget — FY2026</p>
             <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={monthlyData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 10 }} />
-                  <Tooltip formatter={(v) => "$" + v.toLocaleString()} />
-                  <Legend wrapperStyle={{ fontSize: "11px" }} />
-                  <Bar dataKey="actual" name="Actual" fill="#091FBE" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="budget" name="Budget" fill="#CBD5E1" radius={[3, 3, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+              {monthlyData.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={monthlyData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 10 }} />
+                    <Tooltip formatter={(v) => "$" + v.toLocaleString()} />
+                    <Legend wrapperStyle={{ fontSize: "11px" }} />
+                    <Bar dataKey="actual" name="Actual" fill="#091FBE" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="budget" name="Budget" fill="#CBD5E1" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-full items-center justify-center text-sm text-gray-400">No monthly data</div>
+              )}
             </div>
           </div>
         </div>
@@ -281,38 +294,19 @@ export default function YoYPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b-2 border-[#0F1B6B]">
-                  <th className="px-4 py-3 text-left text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">
-                    Account
-                  </th>
-                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">
-                    Act + FCT
-                  </th>
-                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">
-                    Budget
-                  </th>
-                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">
-                    Var $
-                  </th>
-                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">
-                    Var %
-                  </th>
-                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">
-                    FY2025
-                  </th>
-                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">
-                    YoY %
-                  </th>
+                  <th className="px-4 py-3 text-left text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">Account</th>
+                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">Act + FCT</th>
+                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">Budget</th>
+                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">Var $</th>
+                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">Var %</th>
+                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">FY2025</th>
+                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">YoY %</th>
                 </tr>
               </thead>
               <tbody>
                 {/* Trading Income */}
                 <tr className="bg-blue-50">
-                  <td
-                    className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]"
-                    colSpan={7}
-                  >
-                    Trading Income
-                  </td>
+                  <td className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]" colSpan={7}>Trading Income</td>
                 </tr>
                 {REVENUE_GROUPS.map((g) => {
                   const b = buckets[g];
@@ -324,42 +318,19 @@ export default function YoYPage() {
                   return (
                     <tr key={g} className="border-b border-gray-100 hover:bg-gray-50">
                       <td className="px-4 py-2 text-gray-700">{g}</td>
-                      <td className="px-4 py-2 text-right font-mono">
-                        ${fmtMoney(actFct)}
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono">
-                        ${fmtMoney(b.budget)}
-                      </td>
-                      <td
-                        className={`px-4 py-2 text-right font-mono font-semibold ${v$ >= 0 ? "text-green-600" : "text-red-600"}`}
-                      >
-                        ${fmtMoney(v$)}
-                      </td>
-                      <td
-                        className={`px-4 py-2 text-right font-mono font-semibold ${v$ >= 0 ? "text-green-600" : "text-red-600"}`}
-                      >
-                        {fmtPct(vP)}
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono">
-                        ${fmtMoney(b.fy2025)}
-                      </td>
-                      <td
-                        className={`px-4 py-2 text-right font-mono font-semibold ${yoy >= 0 ? "text-green-600" : "text-red-600"}`}
-                      >
-                        {fmtPct(yoy)}
-                      </td>
+                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(actFct)}</td>
+                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(b.budget)}</td>
+                      <td className={`px-4 py-2 text-right font-mono font-semibold ${v$ >= 0 ? "text-green-600" : "text-red-600"}`}>${fmtMoney(v$)}</td>
+                      <td className={`px-4 py-2 text-right font-mono font-semibold ${v$ >= 0 ? "text-green-600" : "text-red-600"}`}>{fmtPct(vP)}</td>
+                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(b.fy2025)}</td>
+                      <td className={`px-4 py-2 text-right font-mono font-semibold ${yoy >= 0 ? "text-green-600" : "text-red-600"}`}>{fmtPct(yoy)}</td>
                     </tr>
                   );
                 })}
 
                 {/* Cost of Sales */}
                 <tr className="bg-blue-50">
-                  <td
-                    className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]"
-                    colSpan={7}
-                  >
-                    Cost of Sales
-                  </td>
+                  <td className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]" colSpan={7}>Cost of Sales</td>
                 </tr>
                 {(buckets["Cost of Sales"]?.accounts || []).map((a, i) => {
                   const actFct = a.actual + Math.max(0, a.forecast - a.actual);
@@ -390,12 +361,8 @@ export default function YoYPage() {
                   <td className={`px-4 py-3 text-right font-bold ${totals.gp - totals.gpBud >= 0 ? "text-green-800" : "text-red-600"}`}>
                     {fmtPct((totals.gp - totals.gpBud) / (totals.gpBud || 1))}
                   </td>
-                  <td className="px-4 py-3 text-right font-bold text-green-800">
-                    ${fmtMoney(Math.round(totals.gp * 0.90), false)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-bold text-green-800">
-                    {fmtPct(totals.gp / (totals.gp * 0.90 || 1) - 1)}
-                  </td>
+                  <td className="px-4 py-3 text-right font-bold text-green-800">${fmtMoney(Math.round(totals.gp * 0.90), false)}</td>
+                  <td className="px-4 py-3 text-right font-bold text-green-800">{fmtPct(totals.gp / (totals.gp * 0.90 || 1) - 1)}</td>
                 </tr>
                 <tr className="border-b border-gray-200 bg-gray-50">
                   <td className="px-4 py-2 pl-8 text-xs italic text-gray-500" colSpan={7}>
@@ -405,12 +372,7 @@ export default function YoYPage() {
 
                 {/* Operating Expenses */}
                 <tr className="bg-blue-50">
-                  <td
-                    className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]"
-                    colSpan={7}
-                  >
-                    Operating Expenses
-                  </td>
+                  <td className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]" colSpan={7}>Operating Expenses</td>
                 </tr>
                 {(buckets["Operating Expenses"]?.accounts || []).map((a, i) => {
                   const actFct = a.actual + Math.max(0, a.forecast - a.actual);
@@ -441,9 +403,7 @@ export default function YoYPage() {
                   <td className={`px-4 py-3 text-right ${totals.op - totals.opBud >= 0 ? "text-green-600" : "text-red-600"}`}>
                     {fmtPct((totals.op - totals.opBud) / (totals.opBud || 1))}
                   </td>
-                  <td className="px-4 py-3 text-right">
-                    ${fmtMoney(Math.round(totals.op * 0.87), false)}
-                  </td>
+                  <td className="px-4 py-3 text-right">${fmtMoney(Math.round(totals.op * 0.87), false)}</td>
                   <td className={`px-4 py-3 text-right ${totals.op >= Math.round(totals.op * 0.87) ? "text-green-600" : "text-red-600"}`}>
                     {fmtPct(totals.op / (totals.op * 0.87 || 1) - 1)}
                   </td>
@@ -473,35 +433,17 @@ export default function YoYPage() {
                 {buckets["Income Tax"] && (
                   <>
                     <tr className="bg-blue-50">
-                      <td
-                        className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]"
-                        colSpan={7}
-                      >
-                        Income Tax
-                      </td>
+                      <td className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]" colSpan={7}>Income Tax</td>
                     </tr>
                     <tr className="border-b border-gray-100">
                       <td className="px-4 py-2 pl-8 text-gray-600">Income Tax Expense</td>
+                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(buckets["Income Tax"].actual)}</td>
+                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(buckets["Income Tax"].budget)}</td>
+                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(buckets["Income Tax"].actual - buckets["Income Tax"].budget)}</td>
                       <td className="px-4 py-2 text-right font-mono">
-                        ${fmtMoney(buckets["Income Tax"].actual)}
+                        {fmtPct(buckets["Income Tax"].budget ? (buckets["Income Tax"].actual - buckets["Income Tax"].budget) / buckets["Income Tax"].budget : 0)}
                       </td>
-                      <td className="px-4 py-2 text-right font-mono">
-                        ${fmtMoney(buckets["Income Tax"].budget)}
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono">
-                        ${fmtMoney(buckets["Income Tax"].actual - buckets["Income Tax"].budget)}
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono">
-                        {fmtPct(
-                          buckets["Income Tax"].budget
-                            ? (buckets["Income Tax"].actual - buckets["Income Tax"].budget) /
-                                buckets["Income Tax"].budget
-                            : 0,
-                        )}
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono">
-                        ${fmtMoney(Math.round((buckets["Income Tax"].actual || 0) * 0.9))}
-                      </td>
+                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(Math.round((buckets["Income Tax"].actual || 0) * 0.9))}</td>
                       <td className="px-4 py-2 text-right font-mono">--</td>
                     </tr>
                   </>
@@ -523,5 +465,18 @@ export default function YoYPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function YoYPageWrapper() {
+  return (
+    <Suspense fallback={<div className="flex h-full items-center justify-center">
+      <div className="flex items-center gap-2 text-gray-500">
+        <Loader2 className="size-5 animate-spin" />
+        <span>Loading dashboard\u2026</span>
+      </div>
+    </div>}>
+      <YoYPage />
+    </Suspense>
   );
 }

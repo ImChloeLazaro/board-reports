@@ -1,8 +1,10 @@
 "use client"
 
-import { useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
+import { useState, useCallback, useRef } from "react"
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
+import * as XLSX from "xlsx"
 import {
   Dialog,
   DialogContent,
@@ -22,9 +24,12 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table"
+import { DataTable } from "@/components/data-table"
 import { Search } from "@/components/search"
 import { PaginationNav } from "@/components/pagination"
-import { createChartAccount, updateChartAccount, deleteChartAccount } from "@/lib/actions/chart-of-accounts"
+import { createChartAccount, updateChartAccount, deleteChartAccount, bulkCreateChartAccounts, bulkDeleteChartAccounts } from "@/lib/actions/chart-of-accounts"
+import { FloatingActionBar } from "@/components/floating-action-bar"
+import { Pencil, Trash2, Plus, Upload, Loader2 } from "lucide-react"
 
 const ACCOUNT_TYPES = [
   "Revenue",
@@ -51,30 +56,45 @@ const PRESENTATION_GROUPS = [
   "Admin-Support",
 ]
 
-function AccountForm({ account, onClose }) {
-  const [isPending, startTransition] = useTransition()
-  const router = useRouter()
+const COLUMNS = [
+  {
+    accessorKey: "accountCode",
+    header: "Code",
+    meta: { className: "w-24 font-mono text-xs" },
+  },
+  {
+    accessorKey: "account",
+    header: "Account",
+    meta: { className: "font-medium" },
+  },
+  { accessorKey: "accountType", header: "Type" },
+  { accessorKey: "presentationGroup", header: "Presentation Group" },
+]
+
+function AccountForm({ account, onClose, mutation }) {
+  const [isPending, setIsPending] = useState(false)
   const isEdit = !!account
 
-  function handleSubmit(formData) {
-    startTransition(async () => {
-      try {
-        if (isEdit) {
-          await updateChartAccount(formData)
-        } else {
-          await createChartAccount(formData)
-        }
-        router.refresh()
-        toast.success(isEdit ? "Account updated" : "Account created")
-        onClose?.()
-      } catch {
-        toast.error(isEdit ? "Failed to update account" : "Failed to create account")
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setIsPending(true)
+    const formData = new FormData(e.target)
+    try {
+      if (isEdit) {
+        await mutation.mutateAsync(formData)
+      } else {
+        await mutation.mutateAsync(formData)
       }
-    })
+      onClose?.()
+    } catch {
+      // error handled by mutation.onError
+    } finally {
+      setIsPending(false)
+    }
   }
 
   return (
-    <form action={handleSubmit}>
+    <form onSubmit={handleSubmit}>
       {isEdit && <input type="hidden" name="id" value={account.id} />}
       <div className="grid gap-4">
         <div className="grid gap-2">
@@ -150,21 +170,19 @@ function AccountForm({ account, onClose }) {
   )
 }
 
-function ConfirmDelete({ account, onClose }) {
-  const [isPending, startTransition] = useTransition()
-  const router = useRouter()
+function ConfirmDelete({ account, onClose, mutation }) {
+  const [isPending, setIsPending] = useState(false)
 
-  function handleDelete() {
-    startTransition(async () => {
-      try {
-        await deleteChartAccount(account.id)
-        router.refresh()
-        toast.success("Account deleted")
-        onClose?.()
-      } catch {
-        toast.error("Failed to delete account")
-      }
-    })
+  async function handleDelete() {
+    setIsPending(true)
+    try {
+      await mutation.mutateAsync(account.id)
+      onClose?.()
+    } catch {
+      // error handled by mutation.onError
+    } finally {
+      setIsPending(false)
+    }
   }
 
   return (
@@ -184,9 +202,296 @@ function ConfirmDelete({ account, onClose }) {
   )
 }
 
-export default function COAView({ accounts, totalPages, currentPage }) {
+const REQUIRED_COLUMNS = ["accountcode", "account", "accounttype", "presentationgroup"]
+
+function normalizeHeader(h) {
+  return String(h).replace(/[\s_]+/g, "").toLowerCase()
+}
+
+function CoaImportModal({ open, onClose, mutation }) {
+  const fileRef = useRef(null)
+  const [parsed, setParsed] = useState(null)
+  const [error, setError] = useState(null)
+
+  function handleFile(e) {
+    setError(null)
+    setParsed(null)
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = (evt) => {
+      try {
+        const data = new Uint8Array(evt.target.result)
+        const workbook = XLSX.read(data, { type: "array", cellFormula: false })
+        const sheet = workbook.Sheets[workbook.SheetNames[0]]
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" })
+
+        const headerRow = rows[0]
+        if (!headerRow?.length) {
+          setError("The file appears to be empty")
+          return
+        }
+
+        const colIndex = {}
+        for (let i = 0; i < headerRow.length; i++) {
+          const key = normalizeHeader(headerRow[i])
+          colIndex[key] = i
+        }
+
+        const missing = REQUIRED_COLUMNS.filter((c) => colIndex[c] == null)
+        if (missing.length) {
+          setError(`Missing required columns: ${missing.join(", ")}`)
+          return
+        }
+
+        const accounts = []
+        for (let i = 1; i < rows.length; i++) {
+          const row = rows[i]
+          if (!row || row.every((c) => !c)) continue
+          const accountCode = parseInt(row[colIndex["accountcode"]], 10)
+          if (isNaN(accountCode)) continue
+          accounts.push({
+            accountCode,
+            account: String(row[colIndex["account"]] ?? "").trim(),
+            accountType: String(row[colIndex["accounttype"]] ?? "").trim(),
+            presentationGroup: String(row[colIndex["presentationgroup"]] ?? "").trim(),
+          })
+        }
+
+        if (!accounts.length) {
+          setError("No valid account rows found")
+          return
+        }
+
+        setParsed(accounts)
+      } catch {
+        setError("Failed to parse the file. Make sure it is a valid .xlsx file.")
+      }
+    }
+    reader.readAsArrayBuffer(file)
+  }
+
+  async function handleImport() {
+    if (!parsed?.length) return
+    try {
+      await mutation.mutateAsync(parsed)
+      setParsed(null)
+      if (fileRef.current) fileRef.current.value = ""
+      onClose()
+    } catch {
+      // handled by mutation.onError
+    }
+  }
+
+  function handleClose() {
+    setParsed(null)
+    setError(null)
+    if (fileRef.current) fileRef.current.value = ""
+    onClose()
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(open) => !open && handleClose()}>
+      <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle>Import Chart of Accounts</DialogTitle>
+          <DialogDescription>
+            Upload an .xlsx file with columns: Account Code, Account, Account Type, Presentation Group.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 flex-1 overflow-hidden flex flex-col">
+          <Input
+            ref={fileRef}
+            type="file"
+            accept=".xlsx,.xls"
+            onChange={handleFile}
+          />
+
+          {error && (
+            <p className="text-sm text-red-600 bg-red-50 rounded-md px-3 py-2">{error}</p>
+          )}
+
+          {parsed && (
+            <div className="flex-1 overflow-auto border rounded-md">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Account Code</TableHead>
+                    <TableHead>Account</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Presentation Group</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {parsed.slice(0, 50).map((acc, i) => (
+                    <TableRow key={i}>
+                      <TableCell className="font-mono text-xs">{acc.accountCode}</TableCell>
+                      <TableCell>{acc.account}</TableCell>
+                      <TableCell>{acc.accountType}</TableCell>
+                      <TableCell>{acc.presentationGroup}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {parsed.length > 50 && (
+                <p className="text-xs text-gray-400 text-center py-2 border-t">
+                  Showing 50 of {parsed.length} rows
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <DialogFooter className="border-t pt-4">
+          <p className="text-xs text-gray-400 mr-auto">
+            {parsed ? `${parsed.length} account${parsed.length !== 1 ? "s" : ""} found` : ""}
+          </p>
+          <Button variant="outline" onClick={handleClose}>
+            Cancel
+          </Button>
+          <Button onClick={handleImport} disabled={!parsed || mutation.isPending}>
+            {mutation.isPending ? (
+              <><Loader2 className="size-4 mr-1 animate-spin" /> Importing...</>
+            ) : (
+              `Import${parsed ? ` (${parsed.length})` : ""}`
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export default function COAView() {
+  const searchParams = useSearchParams()
+  const queryClient = useQueryClient()
+
+  const search = searchParams?.get("search") ?? ""
+  const page = Math.max(1, Number(searchParams?.get("page")) || 1)
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["chart-accounts", search.toLowerCase(), page],
+    queryFn: async () => {
+      const res = await fetch(`/api/chart-of-accounts?search=${encodeURIComponent(search)}&page=${page}`)
+      if (!res.ok) throw new Error("Failed to fetch accounts")
+      return res.json()
+    },
+  })
+
+  const invalidate = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ["chart-accounts"] })
+  }, [queryClient])
+
+  const createMutation = useMutation({
+    mutationFn: (formData) => createChartAccount(formData),
+    onSuccess: () => { invalidate(); toast.success("Account created") },
+    onError: () => toast.error("Failed to create account"),
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: (formData) => updateChartAccount(formData),
+    onSuccess: () => { invalidate(); toast.success("Account updated") },
+    onError: () => toast.error("Failed to update account"),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id) => deleteChartAccount(id),
+    onSuccess: () => { invalidate(); toast.success("Account deleted") },
+    onError: () => toast.error("Failed to delete account"),
+  })
+
+  const accounts = data?.accounts ?? []
+  const totalPages = data?.totalPages ?? 1
+  const currentPage = data?.currentPage ?? 1
+
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [editTarget, setEditTarget] = useState(null)
+  const [importOpen, setImportOpen] = useState(false)
+  const [selectedRowKeys, setSelectedRowKeys] = useState({})
+  const [isDeletingBulk, setIsDeletingBulk] = useState(false)
+
+  const importMutation = useMutation({
+    mutationFn: (accounts) => bulkCreateChartAccounts(accounts),
+    onSuccess: (result) => {
+      invalidate()
+      toast.success(`Imported ${result.count} accounts`)
+    },
+    onError: (err) => toast.error("Import failed", { description: err.message }),
+  })
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: (ids) => bulkDeleteChartAccounts(ids),
+    onSuccess: (result) => {
+      invalidate()
+      setSelectedRowKeys({})
+      toast.success(`Deleted ${result.deletedCount} accounts`)
+    },
+    onError: (err) => toast.error("Bulk delete failed", { description: err.message }),
+  })
+
+  function handleExport() {
+    const selected = accounts.filter((a) => selectedRowKeys[String(a.id)])
+    if (!selected.length) return
+
+    const ws = XLSX.utils.json_to_sheet(
+      selected.map((a) => ({
+        "Account Code": a.accountCode,
+        Account: a.account,
+        "Account Type": a.accountType,
+        "Presentation Group": a.presentationGroup,
+      }))
+    )
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, "Chart of Accounts")
+    XLSX.writeFile(wb, `chart-of-accounts-export-${Date.now()}.xlsx`)
+  }
+
+  async function handleBulkDelete() {
+    const ids = Object.entries(selectedRowKeys)
+      .filter(([, v]) => v)
+      .map(([k]) => k)
+    if (!ids.length) return
+    setIsDeletingBulk(true)
+    try {
+      await bulkDeleteMutation.mutateAsync(ids.map(Number))
+    } finally {
+      setIsDeletingBulk(false)
+    }
+  }
+
+  function handleClearSelection() {
+    setSelectedRowKeys({})
+  }
+
+  const selectedCount = Object.values(selectedRowKeys).filter(Boolean).length
+
+  const editAccount = accounts.find((a) => a.id === editTarget)
+  const deleteAccount = accounts.find((a) => a.id === deleteTarget)
+
+  const getRowId = useCallback((row) => String(row.id), [])
+
+  const actionsColumn = {
+    id: "actions",
+    header: "",
+    meta: { className: "text-right w-24" },
+    cell: ({ row }) => {
+      const acc = row.original
+      return (
+        <div className="flex justify-end gap-1">
+          <Button size="sm" variant="ghost" onClick={() => setEditTarget(acc.id)}>
+            <Pencil className="size-4" />
+          </Button>
+          <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setDeleteTarget(acc.id)}>
+            <Trash2 className="size-4" />
+          </Button>
+        </div>
+      )
+    },
+  }
+
+  const allColumns = [...COLUMNS, actionsColumn]
 
   return (
     <div className="space-y-6">
@@ -195,89 +500,94 @@ export default function COAView({ accounts, totalPages, currentPage }) {
           <Search placeholder="Search accounts..." />
         </div>
 
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button>Add Account</Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Add Account</DialogTitle>
-              <DialogDescription>Create a new chart of account entry.</DialogDescription>
-            </DialogHeader>
-            <AccountForm onClose={() => document.body.click()} />
-          </DialogContent>
-        </Dialog>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <Upload className="size-4 mr-1" />
+            Import
+          </Button>
+
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button>
+                <Plus className="size-4 mr-1" />
+                Add Account
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Add Account</DialogTitle>
+                <DialogDescription>Create a new chart of account entry.</DialogDescription>
+              </DialogHeader>
+              <AccountForm onClose={() => document.body.click()} mutation={createMutation} />
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
-      {accounts.length === 0 ? (
+      {isLoading ? (
+        <div className="flex items-center justify-center py-24 text-sm text-gray-400">
+          Loading accounts...
+        </div>
+      ) : accounts.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-24 text-center rounded-xl border border-dashed">
           <p className="text-sm text-gray-400">No accounts found.</p>
           <p className="text-xs text-gray-300 mt-1">Click Add Account to create the first entry.</p>
         </div>
       ) : (
         <div className="rounded-xl border overflow-hidden">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-24">Code</TableHead>
-                <TableHead>Account</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Presentation Group</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {accounts.map((acc) => (
-                <TableRow key={acc.id}>
-                  <TableCell className="font-mono text-xs text-gray-500">{acc.accountCode}</TableCell>
-                  <TableCell className="font-medium">{acc.account}</TableCell>
-                  <TableCell>{acc.accountType}</TableCell>
-                  <TableCell>{acc.presentationGroup}</TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Dialog open={editTarget === acc.id} onOpenChange={(open) => setEditTarget(open ? acc.id : null)}>
-                        <DialogTrigger asChild>
-                          <Button size="sm" variant="outline">
-                            Edit
-                          </Button>
-                        </DialogTrigger>
-                        <DialogContent className="sm:max-w-md">
-                          <DialogHeader>
-                            <DialogTitle>Edit Account</DialogTitle>
-                            <DialogDescription>Update the chart of account entry.</DialogDescription>
-                          </DialogHeader>
-                          <AccountForm account={acc} onClose={() => setEditTarget(null)} />
-                        </DialogContent>
-                      </Dialog>
-
-                      <Dialog open={deleteTarget === acc.id} onOpenChange={(open) => setDeleteTarget(open ? acc.id : null)}>
-                        <DialogTrigger asChild>
-                          <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50">
-                            Delete
-                          </Button>
-                        </DialogTrigger>
-                        <DialogContent className="sm:max-w-md">
-                          <DialogHeader>
-                            <DialogTitle>Delete Account</DialogTitle>
-                            <DialogDescription>Remove this chart of account entry.</DialogDescription>
-                          </DialogHeader>
-                          <ConfirmDelete account={acc} onClose={() => setDeleteTarget(null)} />
-                        </DialogContent>
-                      </Dialog>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-
+          <DataTable
+            columns={allColumns}
+            data={accounts}
+            getRowId={getRowId}
+            enableRowSelection={true}
+            rowSelection={selectedRowKeys}
+            onSelectedRowsChange={setSelectedRowKeys}
+          />
           <div className="border-t px-4 py-3 flex items-center justify-between text-xs text-gray-400">
             <span>{accounts.length} account{accounts.length !== 1 ? "s" : ""}</span>
             <PaginationNav totalPages={totalPages} />
           </div>
         </div>
       )}
+
+      <Dialog open={!!editTarget} onOpenChange={(open) => !open && setEditTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Account</DialogTitle>
+            <DialogDescription>Update the chart of account entry.</DialogDescription>
+          </DialogHeader>
+          {editAccount && (
+            <AccountForm account={editAccount} onClose={() => setEditTarget(null)} mutation={updateMutation} />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete Account</DialogTitle>
+            <DialogDescription>Remove this chart of account entry.</DialogDescription>
+          </DialogHeader>
+          {deleteAccount && (
+            <ConfirmDelete account={deleteAccount} onClose={() => setDeleteTarget(null)} mutation={deleteMutation} />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <CoaImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        mutation={importMutation}
+      />
+
+      <FloatingActionBar
+        selectedCount={selectedCount}
+        onExport={handleExport}
+        onDelete={handleBulkDelete}
+        onClear={handleClearSelection}
+        isDeleting={isDeletingBulk}
+        showDelete={true}
+      />
     </div>
   )
 }
- 

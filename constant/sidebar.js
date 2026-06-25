@@ -17,7 +17,7 @@ export const nav = [
       {
         label: "Dashboards",
         icon: LayoutDashboard,
-        defaultOpen: true,
+        defaultOpen: false,
         children: [
           { label: "Dashboard-YoY (Act + FCT vs Bud)", url: "/dashboards/yoy", active: true },
           { label: "Dashboard-YoY", url: "/profit-loss" },
@@ -29,7 +29,7 @@ export const nav = [
       {
         label: "Principal Analysis",
         icon: LayoutDashboard,
-        defaultOpen: true,
+        defaultOpen: false,
         children: [
           { label: "P & L per Principal", url: "/dashboards/yoy", active: true },
           { label: "MoM Actual Vs. Forecast", url: "/profit-loss" },
@@ -108,7 +108,7 @@ export const nav = [
         icon: Upload,
         children: [
           { label: "Budget", url: "/upload/budget" },
-          { label: "Forecast", url: "#" },
+          { label: "Forecast", url: "/upload/forecast" },
           { label: "P&L", url: "/upload/profit-loss" },
           { label: "Balance Sheet", url: "#" },
           { label: "Departmental Budget", url: "#" },

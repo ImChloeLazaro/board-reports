@@ -35,6 +35,20 @@ function formatMonth(ym) {
   return new Date(ym + "-01").toLocaleDateString("en-US", { month: "long", year: "numeric" });
 }
 
+const STATUS_ACTIONS = {
+  OPEN: [{ label: "Submit for Review", status: "FOR_REVIEW", className: "bg-orange-600 hover:bg-orange-500" }],
+  FOR_REVIEW: [
+    { label: "Approve", status: "APPROVED", className: "bg-green-700 hover:bg-green-600" },
+    { label: "Reject", status: "REJECTED", className: "bg-red-700 hover:bg-red-600" },
+  ],
+  APPROVED: [
+    { label: "Close Month", status: "CLOSED", className: "bg-blue-800 hover:bg-blue-700" },
+    { label: "Re-open", status: "OPEN", className: "bg-gray-500 hover:bg-gray-400" },
+  ],
+  REJECTED: [{ label: "Re-open", status: "OPEN", className: "bg-gray-500 hover:bg-gray-400" }],
+  CLOSED: [{ label: "Re-open", status: "OPEN", className: "bg-gray-500 hover:bg-gray-400" }],
+}
+
 const columns = [
   {
     accessorKey: "contact",
@@ -102,6 +116,13 @@ export default function ARSignoff({ user }) {
 
   const [selectedRowKeys, setSelectedRowKeys] = useState({});
   const [pendingAction, setPendingAction] = useState(null);
+
+  function handleStatusUpdate(newStatus) {
+    setPendingAction(newStatus);
+    updateStatus({ reportId: activeReport.reportId, newStatus })
+      .then(() => setSavedReport(null))
+      .finally(() => setPendingAction(null));
+  }
 
   const getRowId = useCallback((row, index) => row.id ?? String(index), []);
 
@@ -190,66 +211,17 @@ export default function ARSignoff({ user }) {
               {isSaving ? "Saving…" : "Save to Database"}
             </button>
           )}
-          {canAct && !parsedData && activeReport?.status === "OPEN" && (
+          {canAct && !parsedData && STATUS_ACTIONS[activeReport?.status]?.map((action) => (
             <button
-              onClick={() => { setPendingAction("FOR_REVIEW"); updateStatus({ reportId: activeReport.reportId, newStatus: "FOR_REVIEW" }).finally(() => setPendingAction(null)); }}
+              key={action.status}
+              onClick={() => handleStatusUpdate(action.status)}
               disabled={!!pendingAction}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-orange-600 px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-orange-500 disabled:opacity-50"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-semibold text-white transition-colors disabled:opacity-50 ${action.className}`}
             >
-              {pendingAction === "FOR_REVIEW" && <Loader2 className="size-4 animate-spin" />}
-              Submit for Review
+              {pendingAction === action.status && <Loader2 className="size-4 animate-spin" />}
+              {action.label}
             </button>
-          )}
-          {canAct && !parsedData && activeReport?.status === "FOR_REVIEW" && (
-            <>
-              <button
-                onClick={() => { setPendingAction("APPROVED"); updateStatus({ reportId: activeReport.reportId, newStatus: "APPROVED" }).finally(() => setPendingAction(null)); }}
-                disabled={!!pendingAction}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-green-700 px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-green-600 disabled:opacity-50"
-              >
-                {pendingAction === "APPROVED" && <Loader2 className="size-4 animate-spin" />}
-                Approve
-              </button>
-              <button
-                onClick={() => { setPendingAction("REJECTED"); updateStatus({ reportId: activeReport.reportId, newStatus: "REJECTED" }).finally(() => setPendingAction(null)); }}
-                disabled={!!pendingAction}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-red-600 disabled:opacity-50"
-              >
-                {pendingAction === "REJECTED" && <Loader2 className="size-4 animate-spin" />}
-                Reject
-              </button>
-            </>
-          )}
-          {canAct && !parsedData && activeReport?.status === "APPROVED" && (
-            <>
-              <button
-                onClick={() => { setPendingAction("CLOSED"); updateStatus({ reportId: activeReport.reportId, newStatus: "CLOSED" }).finally(() => setPendingAction(null)); }}
-                disabled={!!pendingAction}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-800 px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
-              >
-                {pendingAction === "CLOSED" && <Loader2 className="size-4 animate-spin" />}
-                Close Month
-              </button>
-              <button
-                onClick={() => { setPendingAction("REOPEN"); updateStatus({ reportId: activeReport.reportId, newStatus: "OPEN" }).finally(() => setPendingAction(null)); }}
-                disabled={!!pendingAction}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-gray-500 px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-gray-400 disabled:opacity-50"
-              >
-                {pendingAction === "REOPEN" && <Loader2 className="size-4 animate-spin" />}
-                Re-open
-              </button>
-            </>
-          )}
-          {canAct && !parsedData && (activeReport?.status === "CLOSED" || activeReport?.status === "REJECTED") && (
-            <button
-              onClick={() => { setPendingAction("REOPEN"); updateStatus({ reportId: activeReport.reportId, newStatus: "OPEN" }).finally(() => setPendingAction(null)); }}
-              disabled={!!pendingAction}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gray-500 px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-gray-400 disabled:opacity-50"
-            >
-              {pendingAction === "REOPEN" && <Loader2 className="size-4 animate-spin" />}
-              Re-open
-            </button>
-          )}
+          ))}
         </div>
       </div>
       <div className="shrink-0">

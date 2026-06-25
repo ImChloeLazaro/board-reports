@@ -1,3 +1,4 @@
+import { QueryClient, dehydrate, HydrationBoundary } from "@tanstack/react-query"
 import { auth } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import Link from "next/link"
@@ -22,29 +23,39 @@ export default async function ChartOfAccountsPage({ searchParams }) {
   const currentPage = Math.max(1, Number(page) || 1)
   const query = (search || "").toLowerCase()
 
-  const where = query
-    ? {
-      OR: [
-        { account: { contains: query, mode: "insensitive" } },
-        { accountType: { contains: query, mode: "insensitive" } },
-        { presentationGroup: { contains: query, mode: "insensitive" } },
-        { accountCode: isNaN(Number(query)) ? undefined : Number(query) },
-      ].filter(Boolean),
-    }
-    : {}
+  const queryClient = new QueryClient()
 
-  const [total, accounts] = await Promise.all([
-    prisma.chartAccount.count({ where }),
-    prisma.chartAccount.findMany({
-      where,
-      orderBy: { accountCode: "asc" },
-      skip: (currentPage - 1) * ITEMS_PER_PAGE,
-      take: ITEMS_PER_PAGE,
-    }),
-  ])
+  await queryClient.prefetchQuery({
+    queryKey: ["chart-accounts", query, currentPage],
+    queryFn: async () => {
+      const where = query
+        ? {
+            OR: [
+              { account: { contains: query, mode: "insensitive" } },
+              { accountType: { contains: query, mode: "insensitive" } },
+              { presentationGroup: { contains: query, mode: "insensitive" } },
+              ...(isNaN(Number(query)) ? [] : [{ accountCode: Number(query) }]),
+            ],
+          }
+        : {}
 
-  const totalPages = Math.ceil(total / ITEMS_PER_PAGE)
-  const accountsJson = JSON.parse(JSON.stringify(accounts))
+      const [total, accounts] = await Promise.all([
+        prisma.chartAccount.count({ where }),
+        prisma.chartAccount.findMany({
+          where,
+          orderBy: { accountCode: "asc" },
+          skip: (currentPage - 1) * ITEMS_PER_PAGE,
+          take: ITEMS_PER_PAGE,
+        }),
+      ])
+
+      return {
+        accounts: JSON.parse(JSON.stringify(accounts)),
+        totalPages: Math.ceil(total / ITEMS_PER_PAGE),
+        currentPage,
+      }
+    },
+  })
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
@@ -74,11 +85,9 @@ export default async function ChartOfAccountsPage({ searchParams }) {
         <p className="mt-1 text-sm text-gray-500">Chart of Accounts - Aretex Pty Ltd</p>
       </div>
 
-      <COAView
-        accounts={accountsJson}
-        totalPages={totalPages}
-        currentPage={currentPage}
-      />
+      <HydrationBoundary state={dehydrate(queryClient)}>
+        <COAView />
+      </HydrationBoundary>
     </div>
   )
 }

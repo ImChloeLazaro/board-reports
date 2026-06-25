@@ -9,7 +9,7 @@ export async function GET(_, { params }) {
 
   try {
     const report = await getReportByMonth(month)
-    return NextResponse.json(report ?? {})
+    return NextResponse.json(report ?? null)
   } catch (err) {
     console.error("[API] GET /ar/[month] error:", err)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

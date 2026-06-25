@@ -1,12 +1,10 @@
 "use client";
 
-import { useState, useRef } from "react";
+import Link from "next/link";
+import { useState, useMemo, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import * as XLSX from "xlsx";
-import Link from "next/link";
-import { parseFinancialUpload, buildBuckets, bucketTotals, fmtMoney } from "@/lib/pnl-utils";
-import { saveUpload, getUpload } from "@/lib/local-store";
-import { getMonthStatus, setMonthStatus, getMonthPreparer, getMonthApprover } from "@/lib/workflow-store";
+
 import {
   Breadcrumb,
   BreadcrumbList,
@@ -15,319 +13,422 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+} from "@/components/ui/card";
 
-const MONTH_NAMES = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
+import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { DataTable } from "@/components/data-table";
+import { FloatingActionBar } from "@/components/floating-action-bar";
 
-const STATUS_STYLES = {
-  Open: "bg-blue-100 text-blue-800 border-blue-200 hover:bg-blue-100",
-  "In Review": "bg-amber-100 text-amber-800 border-amber-200 hover:bg-amber-100",
-  Approved: "bg-green-100 text-green-800 border-green-200 hover:bg-green-100",
-  Closed: "bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-100",
-};
+import { Loader2, Info, Upload } from "lucide-react";
+import { toast } from "sonner";
 
-function formatMonth(monthValue) {
-  if (!monthValue) return null;
-  const [y, m] = monthValue.split("-").map(Number);
-  return `${MONTH_NAMES[m - 1]} ${y}`;
+import { useBudgetReport } from "@/hooks/use-budget-report";
+
+function formatMonth(ym) {
+  if (!ym) return null;
+  return new Date(ym + "-01").toLocaleDateString("en-US", { month: "long", year: "numeric" });
 }
 
-export default function BudgetSignoff({ userName }) {
+const STATUS_ACTIONS = {
+  OPEN: [{ label: "Submit for Review", status: "FOR_REVIEW", className: "bg-orange-600 hover:bg-orange-500" }],
+  FOR_REVIEW: [
+    { label: "Approve", status: "APPROVED", className: "bg-green-700 hover:bg-green-600" },
+    { label: "Reject", status: "REJECTED", className: "bg-red-700 hover:bg-red-600" },
+  ],
+  APPROVED: [
+    { label: "Close Month", status: "CLOSED", className: "bg-blue-800 hover:bg-blue-700" },
+    { label: "Re-open", status: "OPEN", className: "bg-gray-500 hover:bg-gray-400" },
+  ],
+  REJECTED: [{ label: "Re-open", status: "OPEN", className: "bg-gray-500 hover:bg-gray-400" }],
+  CLOSED: [{ label: "Re-open", status: "OPEN", className: "bg-gray-500 hover:bg-gray-400" }],
+}
+
+function parseBudgetSheet(rows) {
+  const headerRow = rows.find((r) =>
+    r.some((c) => String(c).toLowerCase().includes("account"))
+  )
+  if (!headerRow) return null
+
+  const headerIndex = rows.indexOf(headerRow)
+  const colMap = {}
+  headerRow.forEach((cell, i) => {
+    const label = String(cell).trim()
+    colMap[label] = i
+  })
+
+  const accountNoCol = colMap["Account No."] ?? colMap["Account No"] ?? colMap["Account #"] ?? null
+  const accountNameCol = colMap["Account Name"] ?? colMap["Account"] ?? null
+  if (accountNameCol === null) return null
+
+  const periodLabels = []
+  headerRow.forEach((cell, i) => {
+    const label = String(cell).trim()
+    if (/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}$/i.test(label)) {
+      periodLabels.push({ period: label, col: i })
+    }
+  })
+
+  const items = []
+  for (let i = headerIndex + 1; i < rows.length; i++) {
+    const row = rows[i]
+    const name = String(row[accountNameCol] ?? "").trim()
+    if (!name || name === "Total") continue
+
+    const monthlyValues = []
+    for (const { period, col } of periodLabels) {
+      const raw = row[col]
+      const amount = raw != null && raw !== "" ? Number(String(raw).replace(/[,$]/g, "")) : 0
+      monthlyValues.push({ period, amount })
+    }
+
+    items.push({
+      accountNo: accountNoCol !== null ? String(row[accountNoCol] ?? "").trim() : "",
+      accountName: name,
+      monthlyValues,
+    })
+  }
+
+  if (!items.length) return null
+
+  return { items, itemCount: items.length }
+}
+
+export default function BudgetSignoff({ user }) {
+  const [parsedData, setParsedData] = useState(null);
+  const [savedReport, setSavedReport] = useState(null);
+  const [isParsing, setIsParsing] = useState(false);
   const searchParams = useSearchParams();
   const month = searchParams?.get("month") ?? null;
 
-  const [status, setStatus] = useState("Open");
-  const [preparer, setPreparer] = useState(null);
-  const [approver, setApprover] = useState(null);
-  const [uploading, setUploading] = useState(false);
-  const [parsed, setParsed] = useState(() => getUpload("budget"));
+  const { dbReport, isLoading, saveReport, isSaving, updateStatus, deleteItems, isDeleting } = useBudgetReport(month);
 
-  const prevMonth = useRef(month);
-  if (prevMonth.current !== month) {
-    prevMonth.current = month;
-    if (month) {
-      setStatus(getMonthStatus(month));
-      setPreparer(getMonthPreparer(month));
-      setApprover(getMonthApprover(month));
+  const roleName = user?.roleName;
+  const canUpload = roleName && !["principal"].includes(roleName);
+  const canAct = roleName && !["principal"].includes(roleName);
+
+  const activeReport = savedReport || dbReport;
+  const isSavedData = !parsedData;
+
+  const [selectedRowKeys, setSelectedRowKeys] = useState({});
+  const [pendingAction, setPendingAction] = useState(null);
+
+  function handleStatusUpdate(newStatus) {
+    setPendingAction(newStatus);
+    updateStatus({ reportId: activeReport.reportId, newStatus })
+      .then(() => setSavedReport(null))
+      .finally(() => setPendingAction(null));
+  }
+
+  const getRowId = useCallback((row, index) => row.id ?? String(index), []);
+
+  const displayMonth = savedReport?.reportingMonth || parsedData?.reportingMonth || dbReport?.reportingMonth || month;
+  const displayStatus = savedReport?.status || dbReport?.status || (parsedData ? "PENDING SAVE" : "-");
+  const displayPreparer = savedReport?.preparer || dbReport?.preparer || (parsedData ? user?.name || user?.email : "-");
+  const displayApprover = savedReport?.approver || dbReport?.approver || "-";
+
+  const periods = useMemo(() => {
+    const source = savedReport?.items || parsedData?.items || dbReport?.items || [];
+    const set = new Set();
+    for (const item of source) {
+      for (const mv of (item.monthlyValues || [])) {
+        set.add(mv.period);
+      }
+    }
+    return [...set].sort();
+  }, [savedReport, parsedData, dbReport]);
+
+  const columns = useMemo(() => {
+    const cols = [
+      {
+        accessorKey: "accountNo",
+        header: "Account No.",
+        meta: { className: "text-left font-mono text-gray-500", cellClassName: "text-left font-mono text-gray-500" },
+      },
+      {
+        accessorKey: "accountName",
+        header: "Account Name",
+        meta: { className: "text-left font-medium" },
+      },
+      ...periods.map((p) => ({
+        id: p,
+        header: p,
+        accessorFn: (row) => {
+          const mv = (row.monthlyValues || []).find((m) => m.period === p);
+          return mv ? Number(mv.amount) : null;
+        },
+        cell: ({ getValue }) => {
+          const v = getValue();
+          return v != null ? Number(v).toFixed(2) : "\u2014";
+        },
+        meta: { className: "text-right font-mono", cellClassName: "text-right font-mono" },
+      })),
+    ];
+    return cols;
+  }, [periods]);
+
+  const tableItems = useMemo(
+    () => savedReport?.items || parsedData?.items || dbReport?.items || [],
+    [savedReport, parsedData, dbReport]
+  );
+
+  const tableTitle = savedReport
+    ? `Saved Items (${savedReport.itemCount})`
+    : parsedData
+      ? `Uploaded Items (${parsedData.itemCount})`
+      : dbReport
+        ? `Stored Items (${dbReport.itemCount})`
+        : null;
+
+  async function handleSave() {
+    if (!parsedData) return;
+    const payload = {
+      items: parsedData.items,
+      fileName: parsedData.fileName,
+      reportingMonth: month,
+    };
+    const report = await saveReport(payload);
+    if (report) {
+      setSavedReport(report);
+      setParsedData(null);
+      setSelectedRowKeys({});
     }
   }
 
-  function handleWorkflowAction(newStatus) {
-    if (!month) return;
-    setMonthStatus(month, newStatus, userName);
-    setStatus(newStatus);
-    setPreparer(getMonthPreparer(month));
-    setApprover(getMonthApprover(month));
+  async function handleDeleteSelected() {
+    const keys = Object.keys(selectedRowKeys).filter((k) => selectedRowKeys[k]);
+    if (!keys.length) return;
+
+    if (parsedData) {
+      const remaining = parsedData.items.filter((_, i) => !selectedRowKeys[String(i)]);
+      setParsedData({ ...parsedData, items: remaining, itemCount: remaining.length });
+    } else {
+      try {
+        await deleteItems(keys);
+      } catch (err) {
+        toast.error("Failed to delete items", { description: err.message });
+        return;
+      }
+    }
+    setSelectedRowKeys({});
   }
 
   function handleFile(e) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setUploading(true);
+    setIsParsing(true);
     const reader = new FileReader();
 
     reader.onload = (evt) => {
       try {
         const data = new Uint8Array(evt.target.result);
-        const workbook = XLSX.read(data, { type: "array" });
-        const allSheets = {};
+        const workbook = XLSX.read(data, { type: "array", cellFormula: false });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
 
-        for (const sheetName of workbook.SheetNames) {
-          const sheet = workbook.Sheets[sheetName];
-          const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
-          const result = parseFinancialUpload(rows);
-          if (!result) continue;
-
-          const buckets = buildBuckets(result.accounts);
-          allSheets[sheetName] = {
-            accountCount: result.accounts.length,
-            monthsDetected: result.monthCols.map((m) => m.monthId),
-            hasFY2026: result.fyCol >= 0,
-            hasFY2025: result.fy25Col >= 0,
-            accounts: result.accounts,
-            buckets,
-          };
+        const result = parseBudgetSheet(rows);
+        if (!result) {
+          toast.error("Parse failed", {
+            description: "Could not find expected columns (Account No., Account Name, and monthly columns). Please check the file format.",
+          });
+          setIsParsing(false);
+          return;
         }
 
-        const uploadData = {
-          fileName: file.name,
-          fileSize: file.size,
-          sheets: allSheets,
-        };
+        setParsedData({ ...result, fileName: file.name, reportingMonth: month });
+        setSavedReport(null);
+        setSelectedRowKeys({});
+        setIsParsing(false);
 
-        saveUpload("budget", uploadData);
-        setParsed(uploadData);
-        setUploading(false);
+        toast.success(`Parsed ${result.itemCount} items from ${file.name}`, {
+          description: "Review the data below, then click Save to Database",
+        });
       } catch (err) {
-        alert("Parse failed: " + err.message);
-        setUploading(false);
+        toast.error("Parse failed", { description: err.message });
+        setIsParsing(false);
       }
     };
 
     reader.readAsArrayBuffer(file);
+    e.target.value = "";
   }
 
-  return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link href="/">Home</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link href="/upload">Uploads</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>Budget — Sign-off</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+  const selectedCount = Object.values(selectedRowKeys).filter(Boolean).length;
 
-      <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Budget — Sign-off</h1>
-        <p className="mt-1 text-sm text-gray-500">
-          Upload the budget file for the selected month, then submit through the Preparer → Reviewer →
-          Approver workflow.
-        </p>
+  return (
+    <div className="flex h-full flex-col gap-4 overflow-y-auto p-6">
+      <div className="flex items-center justify-between shrink-0">
+        <Breadcrumb size="sm">
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink asChild>
+                <Link href="/">Home</Link>
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbLink asChild>
+                <Link href="/upload">Uploads</Link>
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>Budget — Sign-off</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+        <div className="flex items-center gap-2">
+          {parsedData && canAct && (
+            <button
+              onClick={handleSave}
+              disabled={isSaving || !!pendingAction}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-800 px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+            >
+              {isSaving && <Loader2 className="size-4 animate-spin" />}
+              {isSaving ? "Saving\u2026" : "Save to Database"}
+            </button>
+          )}
+          {canAct && !parsedData && STATUS_ACTIONS[activeReport?.status]?.map((action) => (
+            <button
+              key={action.status}
+              onClick={() => handleStatusUpdate(action.status)}
+              disabled={!!pendingAction}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-semibold text-white transition-colors disabled:opacity-50 ${action.className}`}
+            >
+              {pendingAction === action.status && <Loader2 className="size-4 animate-spin" />}
+              {action.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Card>
+      <div className="shrink-0">
+        <Card className="border-0 bg-gradient-to-br from-blue-900 to-blue-800 text-white">
           <CardHeader>
-            <CardTitle>Reporting Month</CardTitle>
-            <CardDescription>
-              The selected reporting period for budget sign-off
+            <CardTitle className="text-white">Budget Upload</CardTitle>
+            <CardDescription className="text-blue-100">
+              Upload the budget file for the selected month, then submit
+              through the Preparer → Reviewer → Approver workflow.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <p className="text-base font-medium text-gray-900">
-              {month ? formatMonth(month) : "\u2014"}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Status</CardTitle>
-            <CardDescription>Current workflow state</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Badge className={STATUS_STYLES[status] || ""} variant="outline">
-              {status}
-            </Badge>
-            <div className="flex flex-wrap gap-2">
-              {status === "Open" && (
-                <Button size="sm" onClick={() => handleWorkflowAction("In Review")}>
-                  Submit for Review
-                </Button>
-              )}
-              {status === "In Review" && (
-                <>
-                  <Button size="sm" onClick={() => handleWorkflowAction("Approved")}>
-                    Approve
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => handleWorkflowAction("Open")}>
-                    Reject
-                  </Button>
-                </>
-              )}
-              {status === "Approved" && (
-                <Button size="sm" onClick={() => handleWorkflowAction("Closed")}>
-                  Close Month
-                </Button>
-              )}
-              {status === "Closed" && (
-                <Button size="sm" variant="outline" onClick={() => handleWorkflowAction("Open")}>
-                  Re-open
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Prepared by</CardTitle>
-            <CardDescription>Person who prepared the budget</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-base font-medium text-gray-900">
-              {preparer || "\u2014"}
-            </p>
-            {!preparer && (
-              <p className="mt-1 text-xs text-gray-400">Not yet prepared</p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Approved by</CardTitle>
-            <CardDescription>Person who approved the budget</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-base font-medium text-gray-900">
-              {approver || "\u2014"}
-            </p>
-            {!approver && (
-              <p className="mt-1 text-xs text-gray-400">Not yet approved</p>
-            )}
+          <CardContent className="grid grid-cols-1 md:grid-cols-4 gap-2">
+            <Card size="sm" className="border-0 bg-white/10 text-white backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle className="text-white">Reporting Month</CardTitle>
+                <CardDescription className="text-blue-100">
+                  {isLoading ? "\u2026" : formatMonth(displayMonth) || "-"}
+                </CardDescription>
+              </CardHeader>
+            </Card>
+            <Card size="sm" className="border-0 bg-white/10 text-white backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle className="text-white">Status</CardTitle>
+                <CardDescription className="text-blue-100">
+                  {isLoading ? "\u2026" : displayStatus}
+                </CardDescription>
+              </CardHeader>
+            </Card>
+            <Card size="sm" className="border-0 bg-white/10 text-white backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle className="text-white font-semibold">Preparer</CardTitle>
+                <CardDescription className="text-blue-100 capitalize">
+                  {isLoading ? "\u2026" : displayPreparer}
+                </CardDescription>
+              </CardHeader>
+            </Card>
+            <Card size="sm" className="border-0 bg-white/10 text-white backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle className="text-white">Approver</CardTitle>
+                <CardDescription className="text-blue-100">
+                  {isLoading ? "\u2026" : displayApprover}
+                </CardDescription>
+              </CardHeader>
+            </Card>
           </CardContent>
         </Card>
       </div>
 
-      <div className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
-        <h2 className="mb-1 text-xl font-semibold text-gray-900">Upload Budget</h2>
-        <p className="mb-6 text-sm text-gray-500">
-          Upload an .xlsx budget file with an{" "}
-          <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-xs">Account</code> column.
-        </p>
-
-        <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-blue-300 bg-blue-50 p-8 transition hover:bg-blue-100">
-          <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleFile} />
-          <span className="text-sm font-medium text-blue-700">Click to upload or drag &amp; drop</span>
-          <span className="mt-1 text-xs text-blue-500">.xlsx files only</span>
-        </label>
-
-        {uploading && (
-          <p className="mt-4 text-sm text-blue-600 animate-pulse">Parsing file…</p>
-        )}
+      <div className="shrink-0">
+        <Item variant="outline" size="sm">
+          <ItemMedia>
+            <Info className="size-5" />
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle className="text-sm text-gray-700">
+              <span className="font-semibold">Preparers, Reviewers, Approvers,</span>{" "}
+              and <span className="font-semibold">Admins</span> can upload files.{" "}
+              <span className="font-semibold">Principals</span> and{" "}
+              <span className="font-semibold">read-only users</span> can view only.
+            </ItemTitle>
+          </ItemContent>
+        </Item>
       </div>
 
-      {parsed && (
-        <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Upload Summary</CardTitle>
-              <CardDescription>
-                ✅ {parsed.fileName} stored locally
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-xs text-green-600">
-                {Object.keys(parsed.sheets).length} sheet(s) parsed
-              </p>
-            </CardContent>
-          </Card>
+      {canUpload && <div className="shrink-0">
+        <Card size="sm" className="border-2 border-dashed border-blue-500 bg-blue-100">
+          <CardContent>
+            <label className="flex cursor-pointer flex-col items-center justify-center py-4">
+              <input
+                type="file"
+                accept=".xlsx,.xls"
+                className="hidden"
+                onChange={handleFile}
+                disabled={isParsing}
+              />
+              <div className="flex items-center gap-2 text-blue-800 font-semibold">
+                {isParsing ? (
+                  <>
+                    <Loader2 className="size-5 animate-spin" />
+                    <h5>Parsing\u2026</h5>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="size-5" />
+                    <h5>Upload Budget file</h5>
+                  </>
+                )}
+              </div>
+              <span className="mt-1 text-xs text-gray-500">
+                Click to upload an .xlsx Budget file
+              </span>
+            </label>
+          </CardContent>
+        </Card>
+      </div>}
 
-          {Object.entries(parsed.sheets).map(([sheet, data]) => {
-            const totals = bucketTotals(data.buckets);
-            return (
-              <Card key={sheet}>
-                <CardHeader>
-                  <CardTitle>{sheet}</CardTitle>
-                  <CardDescription>
-                    {data.accountCount} accounts · {data.monthsDetected.length} months detected
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-lg bg-blue-50 p-3">
-                      <p className="text-xs text-blue-600 font-medium">Revenue</p>
-                      <p className="text-lg font-bold text-blue-900">
-                        ${fmtMoney(totals.revenue, false)}
-                      </p>
-                    </div>
-                    <div className="rounded-lg bg-green-50 p-3">
-                      <p className="text-xs text-green-600 font-medium">Gross Profit</p>
-                      <p className="text-lg font-bold text-green-900">
-                        ${fmtMoney(totals.gp, false)}
-                      </p>
-                    </div>
-                    <div className="rounded-lg bg-orange-50 p-3">
-                      <p className="text-xs text-orange-600 font-medium">OpEx</p>
-                      <p className="text-lg font-bold text-orange-900">
-                        ${fmtMoney(totals.opex, false)}
-                      </p>
-                    </div>
-                    <div className="rounded-lg bg-purple-50 p-3">
-                      <p className="text-xs text-purple-600 font-medium">Net Profit</p>
-                      <p className="text-lg font-bold text-purple-900">
-                        ${fmtMoney(totals.np, false)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b border-gray-200">
-                        <th className="text-left py-2 font-semibold text-gray-700">Group</th>
-                        <th className="text-right py-2 font-semibold text-gray-700">Budget</th>
-                        <th className="text-right py-2 font-semibold text-gray-700">Accounts</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {Object.entries(data.buckets).map(([group, bucket]) => (
-                        <tr key={group} className="border-b border-gray-100">
-                          <td className="py-1.5 text-gray-800 font-medium">{group}</td>
-                          <td className="py-1.5 text-right font-mono">
-                            ${fmtMoney(bucket.actual)}
-                          </td>
-                          <td className="py-1.5 text-right text-gray-500">
-                            {bucket.accounts.length}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </CardContent>
-              </Card>
-            );
-          })}
+      {tableItems.length > 0 && (
+        <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+          <h2 className="mb-4 text-lg font-semibold text-gray-900">{tableTitle}</h2>
+          <DataTable
+            columns={columns}
+            data={tableItems}
+            getRowId={getRowId}
+            onSelectedRowsChange={setSelectedRowKeys}
+            enableRowSelection={canAct}
+          />
         </div>
       )}
+
+      {isLoading && month && (
+        <div className="flex items-center justify-center py-8 text-sm text-gray-500">
+          <Loader2 className="mr-2 size-4 animate-spin" />
+          Loading report\u2026
+        </div>
+      )}
+
+      <FloatingActionBar
+        selectedCount={selectedCount}
+        onDelete={handleDeleteSelected}
+        onClear={() => setSelectedRowKeys({})}
+        isDeleting={isDeleting}
+        showDelete={canAct}
+      />
     </div>
   );
 }
