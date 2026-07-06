@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { getUpload } from "@/lib/local-store";
-import { bucketTotals, fmtMoney, fmtPct, inferGroup, SAMPLE_ACCOUNTS } from "@/lib/pnl-utils";
+import { bucketTotals, fmtMoney, fmtPct, inferGroup } from "@/lib/pnl-utils";
 import {
   BarChart,
   Bar,

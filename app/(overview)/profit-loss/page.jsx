@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { getUpload } from "@/lib/local-store";
-import { bucketTotals, fmtMoney, fmtPct, inferGroup, SAMPLE_ACCOUNTS } from "@/lib/pnl-utils";
+import { bucketTotals, fmtMoney, fmtPct, inferGroup } from "@/lib/pnl-utils";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 
 const REVENUE_GROUPS = ["Admin Support", "ATS", "Bookkeeping - Recurring", "Consulting", "DMS - Other", "DMS - POS Works", "Implementation and cleanup", "Write-offs", "Other Revenue"];

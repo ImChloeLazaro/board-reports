@@ -29,7 +29,7 @@ import { Loader2, Info, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { useBudgetReport } from "@/hooks/use-budget-report";
-import { resolveCategory, monthIdFromHeader } from "@/lib/pnl-utils";
+import { resolveCategory, monthIdFromHeader, deriveCategories } from "@/lib/pnl-utils";
 
 const CATEGORY_LABELS = {
   TRADING_INCOME: "Trading Income",
@@ -73,6 +73,10 @@ function parseBudgetSheet(rows) {
   const accountNameCol = colMap["Account Name"] ?? colMap["Account"] ?? null
   if (accountNameCol === null) return null
 
+  // Category map derived from the sheet's section structure (headers /
+  // "Total <Section>" footers) rather than hardcoded account names.
+  const categoryMap = deriveCategories(rows, accountNameCol)
+
   const periodLabels = []
   headerRow.forEach((cell, i) => {
     const label = String(cell).trim()
@@ -97,7 +101,7 @@ function parseBudgetSheet(rows) {
     items.push({
       accountNo: accountNoCol !== null ? String(row[accountNoCol] ?? "").trim() : "",
       accountName: name,
-      category: resolveCategory(name),
+      category: resolveCategory(name, categoryMap),
       monthlyValues,
     })
   }
@@ -305,7 +309,7 @@ export default function BudgetSignoff({ user }) {
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-800 px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
             >
               {isSaving && <Loader2 className="size-4 animate-spin" />}
-              {isSaving ? "Saving\u2026" : "Save to Database"}
+              {isSaving ? "Saving " : "Save to Database"}
             </button>
           )}
           {canAct && !parsedData && STATUS_ACTIONS[activeReport?.status]?.map((action) => (
@@ -336,7 +340,7 @@ export default function BudgetSignoff({ user }) {
               <CardHeader>
                 <CardTitle className="text-white">Reporting Month</CardTitle>
                 <CardDescription className="text-blue-100">
-                  {isLoading ? "\u2026" : formatMonth(displayMonth) || "-"}
+                  {isLoading ? "" : formatMonth(displayMonth) || "-"}
                 </CardDescription>
               </CardHeader>
             </Card>
@@ -344,7 +348,7 @@ export default function BudgetSignoff({ user }) {
               <CardHeader>
                 <CardTitle className="text-white">Status</CardTitle>
                 <CardDescription className="text-blue-100">
-                  {isLoading ? "\u2026" : displayStatus}
+                  {isLoading ? "" : displayStatus}
                 </CardDescription>
               </CardHeader>
             </Card>
@@ -352,7 +356,7 @@ export default function BudgetSignoff({ user }) {
               <CardHeader>
                 <CardTitle className="text-white font-semibold">Preparer</CardTitle>
                 <CardDescription className="text-blue-100 capitalize">
-                  {isLoading ? "\u2026" : displayPreparer}
+                  {isLoading ? " " : displayPreparer}
                 </CardDescription>
               </CardHeader>
             </Card>
@@ -360,7 +364,7 @@ export default function BudgetSignoff({ user }) {
               <CardHeader>
                 <CardTitle className="text-white">Approver</CardTitle>
                 <CardDescription className="text-blue-100">
-                  {isLoading ? "\u2026" : displayApprover}
+                  {isLoading ? " " : displayApprover}
                 </CardDescription>
               </CardHeader>
             </Card>
@@ -399,7 +403,7 @@ export default function BudgetSignoff({ user }) {
                 {isParsing ? (
                   <>
                     <Loader2 className="size-5 animate-spin" />
-                    <h5>Parsing\u2026</h5>
+                    <h5>Parsing</h5>
                   </>
                 ) : (
                   <>
@@ -432,7 +436,7 @@ export default function BudgetSignoff({ user }) {
       {isLoading && month && (
         <div className="flex items-center justify-center py-8 text-sm text-gray-500">
           <Loader2 className="mr-2 size-4 animate-spin" />
-          Loading report\u2026
+          Loading report 
         </div>
       )}
 
