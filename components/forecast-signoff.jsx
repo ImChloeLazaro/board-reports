@@ -29,6 +29,13 @@ import { Loader2, Info, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { useForecastReport } from "@/hooks/use-forecast-report";
+import { resolveCategory, monthIdFromHeader } from "@/lib/pnl-utils";
+
+const CATEGORY_LABELS = {
+  TRADING_INCOME: "Trading Income",
+  COST_OF_SALES: "Cost of Sales",
+  OPERATING_EXPENSES: "Operating Expenses",
+};
 
 function formatMonth(ym) {
   if (!ym) return null;
@@ -70,7 +77,7 @@ function parseForecastSheet(rows) {
   headerRow.forEach((cell, i) => {
     const label = String(cell).trim()
     if (/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}$/i.test(label)) {
-      periodLabels.push({ period: label, col: i })
+      periodLabels.push({ period: monthIdFromHeader(label) ?? label, col: i })
     }
   })
 
@@ -90,6 +97,7 @@ function parseForecastSheet(rows) {
     items.push({
       accountNo: accountNoCol !== null ? String(row[accountNoCol] ?? "").trim() : "",
       accountName: name,
+      category: resolveCategory(name),
       monthlyValues,
     })
   }
@@ -153,6 +161,12 @@ export default function ForecastSignoff({ user }) {
         accessorKey: "accountName",
         header: "Account Name",
         meta: { className: "text-left font-medium" },
+      },
+      {
+        accessorKey: "category",
+        header: "Category",
+        cell: ({ getValue }) => CATEGORY_LABELS[getValue()] || getValue(),
+        meta: { className: "text-left" },
       },
       ...periods.map((p) => ({
         id: p,

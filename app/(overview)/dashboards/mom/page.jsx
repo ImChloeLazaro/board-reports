@@ -1,330 +1,263 @@
-"use client";
+import prisma from "@/lib/db"
 
-import { useMemo } from "react";
-import { getUpload } from "@/lib/local-store";
-import { bucketTotals, fmtMoney, fmtPct, inferGroup, SAMPLE_ACCOUNTS } from "@/lib/pnl-utils";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  CartesianGrid,
-  Legend,
-} from "recharts";
+const selectedMonth = "2025-07" // JUL 2025
 
-const REVENUE_GROUPS = [
-  "Admin Support",
-  "ATS",
-  "Bookkeeping - Recurring",
-  "Consulting",
-  "DMS - Other",
-  "DMS - POS Works",
-  "Implementation and cleanup",
-  "Write-offs",
-  "Other Revenue",
-];
+const LINE_ITEMS = [
+  { key: "revenue", label: "Revenue" },
+  { key: "costOfSales", label: "Cost of Sales" },
+  { key: "grossProfit", label: "Gross Profit", strong: true },
+  { key: "opex", label: "Operating Expenses" },
+  { key: "netProfit", label: "Net Profit", strong: true },
+]
 
-const MONTHS_LABEL = [
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-];
+const SOURCES = ["Actual", "Forecast", "Budget"]
 
-const MONTH_IDS = [
-  "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12",
-  "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
-];
+function monthAmountForRow(row, month) {
+  if (!row) return 0
+  return row.values.filter((v) => v.columnName === month).reduce((s, v) => s + Number(v.amount), 0)
+}
 
-function buildMoMBuckets(accounts, budgetMap) {
-  const buckets = {};
-  for (const acc of accounts) {
-    const group = inferGroup(acc.name);
-    if (!group) continue;
-    if (!buckets[group]) {
-      buckets[group] = { actual: 0, budget: 0, accounts: [], months: {} };
-    }
-    const actual = acc.fy2026 ?? 0;
-    const budget = budgetMap[acc.name.toLowerCase()] ?? actual;
-    buckets[group].actual += actual;
-    buckets[group].budget += budget;
-    buckets[group].accounts.push({ name: acc.name, actual, budget });
+function monthAmountForCategory(rows, category, month) {
+  return rows
+    .filter((r) => r.category === category)
+    .reduce((sum, r) => sum + monthAmountForRow(r, month), 0)
+}
 
-    const months = acc.months || {};
-    for (const [mid, val] of Object.entries(months)) {
-      if (!buckets[group].months[mid]) buckets[group].months[mid] = { actual: 0, budget: 0 };
-      buckets[group].months[mid].actual += val;
-      const key = acc.name.toLowerCase();
-      const monthlyBudget = budgetMap[key] ? budgetMap[key] / 12 : 0;
-      buckets[group].months[mid].budget += monthlyBudget;
-    }
+function variancePct(diff, base) {
+  return base ? diff / Math.abs(base) : 0
+}
+
+// Per-month P&L line items for a set of report rows, aligned to a shared month axis.
+function monthlySeries(rows, months) {
+  return months.map((m) => {
+    const revenue = monthAmountForCategory(rows, "TRADING_INCOME", m)
+    const costOfSales = monthAmountForCategory(rows, "COST_OF_SALES", m)
+    const opex = monthAmountForCategory(rows, "OPERATING_EXPENSES", m)
+    const grossProfit = revenue - costOfSales
+    const netProfit = grossProfit - opex
+    return { revenue, costOfSales, grossProfit, opex, netProfit }
+  })
+}
+
+function fmt(n) {
+  if (!n) return "—"
+  const rounded = Math.round(n)
+  const abs = Math.abs(rounded).toLocaleString()
+  return rounded < 0 ? `(${abs})` : abs
+}
+
+function fmtPct(n) {
+  const p = (n * 100).toFixed(1)
+  return n > 0 ? `+${p}%` : `${p}%`
+}
+
+function fmtMonth(ym) {
+  const d = new Date(ym + "-01")
+  if (isNaN(d.getTime())) return ym
+  return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" })
+}
+
+function fmtMonthLong(ym) {
+  const d = new Date(ym + "-01")
+  if (isNaN(d.getTime())) return ym
+  return d.toLocaleDateString("en-US", { month: "short", year: "numeric" })
+}
+
+const MoMPage = async () => {
+  const include = { rows: { include: { values: true } } }
+  const [profitLoss, forecast, budget] = await Promise.all([
+    prisma.report.findFirst({ where: { type: "PROFIT_LOSS" }, orderBy: { createdAt: "desc" }, include }),
+    prisma.report.findFirst({ where: { type: "FORECAST" }, orderBy: { createdAt: "desc" }, include }),
+    prisma.report.findFirst({ where: { type: "BUDGET" }, orderBy: { createdAt: "desc" }, include }),
+  ])
+
+  const plRows = profitLoss?.rows || []
+  const fcRows = forecast?.rows || []
+  const bgRows = budget?.rows || []
+
+  // Shared, chronologically-sorted month axis (YYYY-MM columns only).
+  const months = Array.from(
+    new Set(
+      [...plRows, ...fcRows, ...bgRows]
+        .flatMap((r) => r.values.map((v) => v.columnName))
+        .filter((c) => /^\d{4}-\d{2}$/.test(c))
+    )
+  ).sort()
+
+  const series = {
+    Actual: monthlySeries(plRows, months),
+    Forecast: monthlySeries(fcRows, months),
+    Budget: monthlySeries(bgRows, months),
   }
-  return buckets;
-}
 
-function getCurrentMonthIndex() {
-  const now = new Date();
-  const m = now.getMonth();
-  return m >= 6 ? m - 6 : m + 6;
-}
+  // --- Single-month detail (selectedMonth): Actual vs Forecast ---
+  const revenue = monthAmountForCategory(plRows, "TRADING_INCOME", selectedMonth)
+  const revenueFc = monthAmountForCategory(fcRows, "TRADING_INCOME", selectedMonth)
+  const cos = monthAmountForCategory(plRows, "COST_OF_SALES", selectedMonth)
+  const cosFc = monthAmountForCategory(fcRows, "COST_OF_SALES", selectedMonth)
+  const opex = monthAmountForCategory(plRows, "OPERATING_EXPENSES", selectedMonth)
+  const opexFc = monthAmountForCategory(fcRows, "OPERATING_EXPENSES", selectedMonth)
+  const grossProfit = revenue - cos
+  const grossProfitFc = revenueFc - cosFc
+  const netProfit = grossProfit - opex
+  const netProfitFc = grossProfitFc - opexFc
 
-export default function MoMPage() {
-  const { buckets, totals, revenueItems, monthlyComparison, currentMonth, prevMonth, currentMonthLabel } = useMemo(() => {
-    const pnl = getUpload("pnl");
-    const budgetUpload = getUpload("budget");
+  const revenueBg = monthAmountForCategory(bgRows, "TRADING_INCOME", selectedMonth)
+  const cosBg = monthAmountForCategory(bgRows, "COST_OF_SALES", selectedMonth)
+  const opexBg = monthAmountForCategory(bgRows, "OPERATING_EXPENSES", selectedMonth)
+  const netProfitBg = revenueBg - cosBg - opexBg
 
-    const budgetMap = {};
-    if (budgetUpload) {
-      for (const s of Object.values(budgetUpload.sheets)) {
-        for (const a of s.accounts) budgetMap[a.name.toLowerCase()] = a.fy2026;
-      }
-    }
+  const npMargin = revenue ? netProfit / revenue : 0
+  const netProfitVsForecast = netProfit - netProfitFc
+  const netProfitVsBudgetPct = variancePct(netProfit - netProfitBg, netProfitBg)
 
-    const accounts = [];
-    if (pnl) {
-      for (const s of Object.values(pnl.sheets)) {
-        for (const a of s.accounts) {
-          accounts.push({
-            name: a.name,
-            fy2026: a.fy2026,
-            months: a.months || {},
-            budget: budgetMap[a.name.toLowerCase()] ?? a.fy2026 ?? null,
-          });
-        }
-      }
-    } else {
-      for (const a of SAMPLE_ACCOUNTS) {
-        accounts.push({ ...a, budget: budgetMap[a.name.toLowerCase()] ?? a.budget ?? a.fy2026, months: a.months || {} });
-      }
-    }
+  const tradingIncomeRows = plRows
+    .filter((r) => r.category === "TRADING_INCOME")
+    .map((r) => {
+      const actual = monthAmountForRow(r, selectedMonth)
+      const fc = monthAmountForRow(fcRows.find((fr) => fr.rowCode === r.rowCode), selectedMonth)
+      const v = actual - fc
+      return { name: r.rowName, actual, forecast: fc, variance: v, variancePct: variancePct(v, fc) }
+    })
 
-    const buckets = buildMoMBuckets(accounts, budgetMap);
-    const totals = bucketTotals(buckets);
-
-    const cmIdx = getCurrentMonthIndex();
-    const pmIdx = cmIdx > 0 ? cmIdx - 1 : 0;
-    const currentMonth = MONTH_IDS[cmIdx];
-    const prevMonth = MONTH_IDS[pmIdx];
-    const currentMonthLabel = MONTHS_LABEL[cmIdx];
-    const prevMonthLabel = MONTHS_LABEL[pmIdx];
-
-    const revenueItems = [];
-    for (const g of REVENUE_GROUPS) {
-      const b = buckets[g];
-      if (!b) continue;
-      const cm = b.months[currentMonth] || { actual: 0, budget: 0 };
-      const pm = b.months[prevMonth] || { actual: 0, budget: 0 };
-      revenueItems.push({
-        name: g,
-        currentActual: Math.round(cm.actual),
-        currentBudget: Math.round(cm.budget),
-        prevActual: Math.round(pm.actual),
-      });
-    }
-
-    const monthlyComparison = MONTH_IDS.map((mid, i) => {
-      let actual = 0, budget = 0;
-      for (const g of REVENUE_GROUPS) {
-        const b = buckets[g];
-        if (!b) continue;
-        const m = b.months[mid] || { actual: 0, budget: 0 };
-        actual += m.actual;
-        budget += m.budget;
-      }
-      return { month: MONTHS_LABEL[i], actual: Math.round(actual), budget: Math.round(budget) };
-    });
-
-    return { buckets, totals, revenueItems, monthlyComparison, currentMonth, prevMonth, currentMonthLabel };
-  }, []);
+  // Favourable direction: income up = green, expenses down = green.
+  const incomeClass = (v) => (v >= 0 ? "text-emerald-600" : "text-red-600")
+  const expenseClass = (v) => (v <= 0 ? "text-emerald-600" : "text-red-600")
 
   return (
-    <div className="h-full overflow-auto p-6">
-      <div className="mx-auto max-w-6xl space-y-5">
-        {/* Hero */}
-        <div className="rounded-xl bg-gradient-to-br from-[#0F1B6B] to-[#091FBE] p-6 text-white shadow-lg">
-          <p className="text-xs font-semibold uppercase tracking-wider opacity-80">
-            Month-on-Month — {currentMonthLabel}
-          </p>
-          <p className="mt-1 text-3xl font-bold tracking-tight">
-            ${fmtMoney(totals.np, false)}
-          </p>
-          <p className="text-sm opacity-80">Net Profit (MTD)</p>
-          <div className="mt-4 flex flex-wrap gap-6">
-            <div>
-              <p className="text-[10px] uppercase tracking-wide opacity-70">Revenue</p>
-              <p className="text-lg font-bold">${fmtMoney(totals.revenue, false)}</p>
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-wide opacity-70">Gross Margin</p>
-              <p className="text-lg font-bold">{fmtPct(totals.grossMargin)}</p>
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-wide opacity-70">OpEx</p>
-              <p className="text-lg font-bold">${fmtMoney(totals.opex, false)}</p>
-            </div>
-          </div>
+    <div className="p-4 space-y-6 overflow-auto h-full">
+      {/* Net Profit hero card */}
+      <div className="bg-linear-to-r from-indigo-900 to-indigo-700 rounded-xl p-6 text-white">
+        <div className="text-xs opacity-70 uppercase">{fmtMonthLong(selectedMonth)} Net Profit</div>
+        <div className="text-3xl font-bold mt-1">${Math.round(netProfit).toLocaleString()}</div>
+        <span
+          className={`inline-block mt-2 text-xs rounded-full px-2 py-0.5 ${
+            netProfitVsBudgetPct >= 0 ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"
+          }`}
+        >
+          {netProfitVsBudgetPct >= 0 ? "▲" : "▼"} {fmtPct(netProfitVsBudgetPct)} vs Budget
+        </span>
+        <div className="flex gap-8 mt-4 text-xs opacity-70">
+          <div>FORECAST<div className="text-white text-sm font-semibold">${Math.round(netProfitFc).toLocaleString()}</div></div>
+          <div>VARIANCE<div className="text-white text-sm font-semibold">${Math.round(netProfitVsForecast).toLocaleString()}</div></div>
+          <div>NP MARGIN<div className="text-white text-sm font-semibold">{(npMargin * 100).toFixed(1)}%</div></div>
         </div>
+      </div>
 
-        {/* KPI Row */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[
-            { label: "Net Profit", value: totals.np, bud: totals.npBud },
-            { label: "Revenue", value: totals.revenue, bud: totals.revenueBud },
-            { label: "Gross Profit", value: totals.gp, bud: totals.gpBud },
-            { label: "OpEx", value: totals.opex, bud: totals.opexBud },
-          ].map((item) => {
-            const vs = item.value - item.bud;
-            const vsPct = item.bud ? vs / item.bud : 0;
-            return (
-              <div key={item.label} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">
-                  {item.label}
-                </p>
-                <p className="mt-1 text-2xl font-bold text-[#0F1B6B]">
-                  ${fmtMoney(item.value, false)}
-                </p>
-                <p className={`mt-1 text-xs font-semibold ${vs >= 0 ? "text-green-600" : "text-red-600"}`}>
-                  vs Bud: {fmtPct(vsPct)}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Monthly Trend */}
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F1B6B]">
-            Monthly Revenue Trend
-          </h4>
-          <p className="mb-3 text-xs italic text-gray-400">Actual vs Budget — FY2026</p>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlyComparison}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip formatter={(v) => "$" + v.toLocaleString()} />
-                <Legend wrapperStyle={{ fontSize: "11px" }} />
-                <Bar dataKey="actual" name="Actual" fill="#091FBE" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="budget" name="Budget" fill="#CBD5E1" radius={[3, 3, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Revenue by Service Line — Current Month */}
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F1B6B]">
-            Revenue by Service Line — {currentMonthLabel}
-          </h4>
-          <p className="mb-3 text-xs italic text-gray-400">Current Month Actual vs Budget</p>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={revenueItems}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-20} textAnchor="end" height={60} />
-                <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip formatter={(v) => "$" + v.toLocaleString()} />
-                <Legend wrapperStyle={{ fontSize: "11px" }} />
-                <Bar dataKey="currentActual" name="Actual" fill="#091FBE" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="currentBudget" name="Budget" fill="#CBD5E1" radius={[3, 3, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* P&L Table */}
-        <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
+      <div>
+        <h2 className="text-sm font-bold mb-2">MONTH-OVER-MONTH — ACTUAL VS FORECAST VS BUDGET</h2>
+        {months.length === 0 ? (
+          <p className="text-sm text-slate-500">No monthly data available.</p>
+        ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm border-collapse">
               <thead>
-                <tr className="border-b-2 border-[#0F1B6B]">
-                  <th className="px-4 py-3 text-left text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">Account</th>
-                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">FY2026</th>
-                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">Budget</th>
-                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">Var $</th>
-                  <th className="px-4 py-3 text-right text-[10.5px] font-bold uppercase tracking-wider text-[#0F1B6B]">Var %</th>
+                <tr className="text-xs text-slate-500 border-b">
+                  <th className="text-left py-2 pr-4 sticky left-0 bg-white">LINE ITEM</th>
+                  <th className="text-left py-2 pr-4">SOURCE</th>
+                  {months.map((m) => (
+                    <th key={m} className="text-right py-2 px-3 whitespace-nowrap">{fmtMonth(m)}</th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                <tr className="bg-blue-50">
-                  <td className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]" colSpan={5}>Trading Income</td>
-                </tr>
-                {REVENUE_GROUPS.map((g) => {
-                  const b = buckets[g];
-                  if (!b) return null;
-                  const v$ = b.actual - b.budget;
-                  const vP = b.budget ? v$ / b.budget : 0;
-                  return (
-                    <tr key={g} className="border-b border-gray-100 hover:bg-gray-50">
-                      <td className="px-4 py-2 text-gray-700">{g}</td>
-                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(b.actual)}</td>
-                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(b.budget)}</td>
-                      <td className={`px-4 py-2 text-right font-mono font-semibold ${v$ >= 0 ? "text-green-600" : "text-red-600"}`}>${fmtMoney(v$)}</td>
-                      <td className={`px-4 py-2 text-right font-mono font-semibold ${v$ >= 0 ? "text-green-600" : "text-red-600"}`}>{fmtPct(vP)}</td>
+                {LINE_ITEMS.map((li) =>
+                  SOURCES.map((src, idx) => (
+                    <tr
+                      key={`${li.key}-${src}`}
+                      className={`${idx === 0 ? "border-t" : ""} ${li.strong ? "bg-emerald-50" : ""}`}
+                    >
+                      {idx === 0 && (
+                        <td
+                          rowSpan={SOURCES.length}
+                          className={`py-1 pr-4 align-top sticky left-0 ${li.strong ? "bg-emerald-50 font-bold" : "bg-white font-medium"}`}
+                        >
+                          {li.label}
+                        </td>
+                      )}
+                      <td className="py-1 pr-4 text-xs text-slate-500">{src}</td>
+                      {months.map((m, i) => (
+                        <td key={m} className="py-1 px-3 text-right font-mono whitespace-nowrap">
+                          {fmt(series[src][i][li.key])}
+                        </td>
+                      ))}
                     </tr>
-                  );
-                })}
-
-                <tr className="bg-blue-50">
-                  <td className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]" colSpan={5}>Cost of Sales</td>
-                </tr>
-                {(buckets["Cost of Sales"]?.accounts || []).map((a, i) => {
-                  const v$ = a.actual - a.budget;
-                  const vP = a.budget ? v$ / a.budget : 0;
-                  return (
-                    <tr key={`cos-${i}`} className="border-b border-gray-100 hover:bg-gray-50">
-                      <td className="px-4 py-2 pl-8 text-gray-600">{a.name}</td>
-                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(a.actual)}</td>
-                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(a.budget)}</td>
-                      <td className={`px-4 py-2 text-right font-mono ${v$ >= 0 ? "text-green-600" : "text-red-600"}`}>${fmtMoney(v$)}</td>
-                      <td className={`px-4 py-2 text-right font-mono ${v$ >= 0 ? "text-green-600" : "text-red-600"}`}>{fmtPct(vP)}</td>
-                    </tr>
-                  );
-                })}
-
-                <tr className="border-y-2 border-green-600 bg-green-50">
-                  <td className="px-4 py-3 font-bold text-green-800">Gross Profit</td>
-                  <td className="px-4 py-3 text-right font-bold text-green-800">${fmtMoney(totals.gp, false)}</td>
-                  <td className="px-4 py-3 text-right font-bold text-green-800">${fmtMoney(totals.gpBud, false)}</td>
-                  <td className={`px-4 py-3 text-right font-bold ${totals.gp - totals.gpBud >= 0 ? "text-green-800" : "text-red-600"}`}>${fmtMoney(totals.gp - totals.gpBud)}</td>
-                  <td className={`px-4 py-3 text-right font-bold ${totals.gp - totals.gpBud >= 0 ? "text-green-800" : "text-red-600"}`}>{fmtPct((totals.gp - totals.gpBud) / (totals.gpBud || 1))}</td>
-                </tr>
-                <tr className="border-b border-gray-200 bg-gray-50">
-                  <td className="px-4 py-2 pl-8 text-xs italic text-gray-500" colSpan={5}>
-                    Gross Margin: {fmtPct(totals.grossMargin)} (Budget: {fmtPct(totals.grossMarginBud)})
-                  </td>
-                </tr>
-
-                <tr className="bg-blue-50">
-                  <td className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#091FBE]" colSpan={5}>Operating Expenses</td>
-                </tr>
-                {(buckets["Operating Expenses"]?.accounts || []).map((a, i) => {
-                  const v$ = a.actual - a.budget;
-                  const vP = a.budget ? v$ / a.budget : 0;
-                  return (
-                    <tr key={`opex-${i}`} className="border-b border-gray-100 hover:bg-gray-50">
-                      <td className="px-4 py-2 pl-8 text-gray-600">{a.name}</td>
-                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(a.actual)}</td>
-                      <td className="px-4 py-2 text-right font-mono">${fmtMoney(a.budget)}</td>
-                      <td className={`px-4 py-2 text-right font-mono ${v$ >= 0 ? "text-green-600" : "text-red-600"}`}>${fmtMoney(v$)}</td>
-                      <td className={`px-4 py-2 text-right font-mono ${v$ >= 0 ? "text-green-600" : "text-red-600"}`}>{fmtPct(vP)}</td>
-                    </tr>
-                  );
-                })}
-
-                <tr className="border-y-2 border-[#0F1B6B] bg-[#0F1B6B] text-white">
-                  <td className="px-4 py-4 font-bold">Net Profit</td>
-                  <td className="px-4 py-4 text-right font-bold">${fmtMoney(totals.np, false)}</td>
-                  <td className="px-4 py-4 text-right font-bold">${fmtMoney(totals.npBud, false)}</td>
-                  <td className="px-4 py-4 text-right font-bold">${fmtMoney(totals.np - totals.npBud)}</td>
-                  <td className="px-4 py-4 text-right font-bold">{fmtPct((totals.np - totals.npBud) / (totals.npBud || 1))}</td>
-                </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
-        </div>
+        )}
+      </div>
+
+      {/* Single-month detail: Trading Income accounts + subtotals */}
+      <div>
+        <h2 className="text-sm font-bold mb-2">{fmtMonthLong(selectedMonth).toUpperCase()} — ACTUAL VS FORECAST</h2>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-xs text-slate-500 text-left border-b">
+              <th className="py-2">ACCOUNT</th>
+              <th className="text-right py-2">ACTUAL</th>
+              <th className="text-right py-2">FORECAST</th>
+              <th className="text-right py-2">VARIANCE</th>
+              <th className="text-right py-2">VAR %</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td colSpan={5} className="text-xs font-semibold text-slate-500 pt-3">TRADING INCOME</td></tr>
+            {tradingIncomeRows.map((r) => (
+              <tr key={r.name}>
+                <td className="py-1">{r.name}</td>
+                <td className="text-right font-mono">{fmt(r.actual)}</td>
+                <td className="text-right font-mono">{fmt(r.forecast)}</td>
+                <td className={`text-right font-mono ${incomeClass(r.variance)}`}>{fmt(r.variance)}</td>
+                <td className={`text-right font-mono ${incomeClass(r.variancePct)}`}>{fmtPct(r.variancePct)}</td>
+              </tr>
+            ))}
+            <tr className="bg-emerald-50 font-bold">
+              <td className="py-1">Total Trading Income</td>
+              <td className="text-right font-mono">{fmt(revenue)}</td>
+              <td className="text-right font-mono">{fmt(revenueFc)}</td>
+              <td className="text-right font-mono">{fmt(revenue - revenueFc)}</td>
+              <td className="text-right font-mono">{fmtPct(variancePct(revenue - revenueFc, revenueFc))}</td>
+            </tr>
+
+            <tr><td colSpan={5} className="text-xs font-semibold text-slate-500 pt-3">COST OF SALES</td></tr>
+            <tr>
+              <td className="py-1">Cost of Sales</td>
+              <td className="text-right font-mono">{fmt(cos)}</td>
+              <td className="text-right font-mono">{fmt(cosFc)}</td>
+              <td className={`text-right font-mono ${expenseClass(cos - cosFc)}`}>{fmt(cos - cosFc)}</td>
+              <td className={`text-right font-mono ${expenseClass(cos - cosFc)}`}>{fmtPct(variancePct(cos - cosFc, cosFc))}</td>
+            </tr>
+            <tr className="bg-emerald-50 font-bold">
+              <td className="py-1">Gross Profit</td>
+              <td className="text-right font-mono">{fmt(grossProfit)}</td>
+              <td className="text-right font-mono">{fmt(grossProfitFc)}</td>
+              <td className="text-right font-mono">{fmt(grossProfit - grossProfitFc)}</td>
+              <td className="text-right font-mono">{fmtPct(variancePct(grossProfit - grossProfitFc, grossProfitFc))}</td>
+            </tr>
+
+            <tr><td colSpan={5} className="text-xs font-semibold text-slate-500 pt-3">OPERATING EXPENSES</td></tr>
+            <tr>
+              <td className="py-1">Operating Expenses</td>
+              <td className="text-right font-mono">{fmt(opex)}</td>
+              <td className="text-right font-mono">{fmt(opexFc)}</td>
+              <td className={`text-right font-mono ${expenseClass(opex - opexFc)}`}>{fmt(opex - opexFc)}</td>
+              <td className={`text-right font-mono ${expenseClass(opex - opexFc)}`}>{fmtPct(variancePct(opex - opexFc, opexFc))}</td>
+            </tr>
+            <tr className="bg-emerald-50 font-bold">
+              <td className="py-1">Net Profit</td>
+              <td className="text-right font-mono">{fmt(netProfit)}</td>
+              <td className="text-right font-mono">{fmt(netProfitFc)}</td>
+              <td className="text-right font-mono">{fmt(netProfit - netProfitFc)}</td>
+              <td className="text-right font-mono">{fmtPct(variancePct(netProfit - netProfitFc, netProfitFc))}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
-  );
+  )
 }
+
+export default MoMPage
