@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect } from "react"
 import Image from "next/image"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 
 import {
   Collapsible,
@@ -30,6 +31,24 @@ import { nav } from "@/constant/sidebar"
 
 const STORAGE_KEY = "sidebar-collapsible-state"
 
+// Exact-match active detection. Placeholder links (`#`) are never active.
+function isActiveUrl(url, pathname) {
+  if (!url || url === "#") return false
+  return pathname === url
+}
+
+// The label of the parent group whose children include the active route (if any).
+function findActiveGroupLabel(pathname) {
+  for (const group of nav) {
+    for (const item of group.items) {
+      if (item.children?.some((child) => isActiveUrl(child.url, pathname))) {
+        return item.label
+      }
+    }
+  }
+  return null
+}
+
 function loadCollapsibleState() {
   if (typeof window === "undefined") return {}
   try {
@@ -47,12 +66,25 @@ function saveCollapsibleState(state) {
 }
 
 export function AppSidebar() {
+  const pathname = usePathname()
   const [openGroups, setOpenGroups] = useState({})
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOpenGroups(loadCollapsibleState())
   }, [])
+
+  // Auto-expand the group containing the active route. Runs only when the
+  // route changes, so a user-collapsed group stays collapsed until they
+  // navigate again. Not persisted — this is transient, not a user toggle.
+  const activeGroupLabel = findActiveGroupLabel(pathname)
+  useEffect(() => {
+    if (!activeGroupLabel) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOpenGroups((prev) =>
+      prev[activeGroupLabel] ? prev : { ...prev, [activeGroupLabel]: true }
+    )
+  }, [activeGroupLabel])
 
   const handleOpenChange = useCallback((label, open) => {
     setOpenGroups((prev) => {
@@ -83,7 +115,11 @@ export function AppSidebar() {
             <SidebarMenu>
               {group.items.map((item) => {
                 if (item.children?.length) {
-                  const isOpen = openGroups[item.label] ?? item.defaultOpen ?? false
+                  const hasActiveChild = item.children.some((child) =>
+                    isActiveUrl(child.url, pathname)
+                  )
+                  const isOpen =
+                    openGroups[item.label] ?? item.defaultOpen ?? false
 
                   return (
                     <Collapsible
@@ -94,7 +130,7 @@ export function AppSidebar() {
                     >
                       <SidebarMenuItem>
                         <CollapsibleTrigger asChild>
-                          <SidebarMenuButton>
+                          <SidebarMenuButton isActive={hasActiveChild}>
                             {item.icon && <item.icon />}
                             <span>{item.label}</span>
                             <ChevronDown className="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-180" />
@@ -105,7 +141,10 @@ export function AppSidebar() {
                           <SidebarMenuSub>
                             {item.children.map((child) => (
                               <SidebarMenuSubItem key={child.label}>
-                                <SidebarMenuSubButton asChild isActive={child.active}>
+                                <SidebarMenuSubButton
+                                  asChild
+                                  isActive={isActiveUrl(child.url, pathname)}
+                                >
                                   <Link href={child.url ?? "#"}>{child.label}</Link>
                                 </SidebarMenuSubButton>
                               </SidebarMenuSubItem>
@@ -120,7 +159,10 @@ export function AppSidebar() {
                 // ── Plain item (no children) ─────────────────────────
                 return (
                   <SidebarMenuItem key={item.label}>
-                    <SidebarMenuButton asChild isActive={item.active}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={isActiveUrl(item.url, pathname)}
+                    >
                       <Link href={item.url ?? "#"}>
                         {item.icon && <item.icon />}
                         <span>{item.label}</span>

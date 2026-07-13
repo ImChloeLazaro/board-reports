@@ -1,0 +1,24 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        # Use the pnpm version pinned in package.json ("packageManager").
+        - corepack enable
+        - pnpm install --frozen-lockfile
+        # Generate the Prisma client — its output (lib/generated/prisma) is
+        # gitignored, so it must be built in CI. (postinstall also runs this;
+        # kept explicit so the build never depends on lifecycle scripts.)
+        - pnpm exec prisma generate
+    build:
+      commands:
+        - pnpm run build
+  artifacts:
+    # Next.js SSR (WEB_COMPUTE): Amplify reads the .next output.
+    baseDirectory: .next
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - node_modules/**/*
+      - .next/cache/**/*

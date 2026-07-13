@@ -19,7 +19,7 @@ export const nav = [
         icon: LayoutDashboard,
         defaultOpen: false,
         children: [
-          { label: "Dashboard-YoY (Act + FCT vs Bud)", url: "/dashboards/yoy", active: true },
+          { label: "Dashboard-YoY (Act + FCT vs Bud)", url: "/dashboards/yoy" },
           { label: "Dashboard-YoY", url: "/profit-loss" },
           { label: "Dashboard-Month-on-Month", url: "/dashboards/mom" },
           { label: "Dashboard-YTD", url: "/dashboards/ytd" },
@@ -31,10 +31,10 @@ export const nav = [
         icon: LayoutDashboard,
         defaultOpen: false,
         children: [
-          { label: "P & L per Principal", url: "/dashboards/yoy", active: true },
-          { label: "MoM Actual Vs. Forecast", url: "/profit-loss" },
-          { label: "YTD Actual vs Budget/Fcst", url: "/dashboards/mom" },
-          { label: "Revenue & Hours", url: "/dashboards/mom" },
+          { label: "P & L per Principal", url: "/dashboards/principal-analysis/profit-loss" },
+          { label: "MoM Actual Vs. Forecast", url: "/dashboards/principal-analysis/mom-forecast" },
+          { label: "YTD Actual vs Budget/Fcst", url: "/dashboards/principal-analysis/ytd-actual-vs-budget-vs-forecast" },
+          { label: "Revenue & Hours", url: "/dashboards/principal-analysis/revenue-hours" },
         ],
       },
     ],
@@ -42,54 +42,61 @@ export const nav = [
   {
     section: "P&L DASHBOARD",
     items: [
-      { label: "Overview", url: "#" },
-      {
-        label: "P&L Analysis",
-        icon: TrendingUp,
-        children: [{ label: "Dashboard - Monthly", url: "#" }],
-      },
-      {
-        label: "P&L-HC Analysis",
-        icon: BarChart3,
-        children: [{ label: "P&L vs Headcount", url: "#" }],
-      },
-      {
-        label: "Dashboard Subscription",
-        icon: PieChart,
-        children: [
-          { label: "Subscriptions — Monthly", url: "#" },
-          { label: "Subscriptions — YTD", url: "#" },
-        ],
-      },
+      // TODO: enable once route is implemented
+      // { label: "Overview", url: "#" },
+      // TODO: enable once route is implemented
+      // {
+      //   label: "P&L Analysis",
+      //   icon: TrendingUp,
+      //   children: [{ label: "Dashboard - Monthly", url: "#" }],
+      // },
+      // TODO: enable once route is implemented
+      // {
+      //   label: "P&L-HC Analysis",
+      //   icon: BarChart3,
+      //   children: [{ label: "P&L vs Headcount", url: "#" }],
+      // },
+      // TODO: enable once route is implemented
+      // {
+      //   label: "Dashboard Subscription",
+      //   icon: PieChart,
+      //   children: [
+      //     { label: "Subscriptions — Monthly", url: "#" },
+      //     { label: "Subscriptions — YTD", url: "#" },
+      //   ],
+      // },
     ],
   },
   {
     section: "PLANNING",
     items: [
-      {
-        label: "Budget",
-        icon: FileBarChart2,
-        children: [{ label: "Budget", url: "#" }],
-      },
-      {
-        label: "Forecast",
-        icon: TrendingUp,
-        children: [{ label: "Forecast", url: "#" }],
-      },
-      {
-        label: "P&L",
-        icon: BarChart3,
-        children: [
-          { label: "P&L FY2026", url: "#" },
-          { label: "P&L FY2025", url: "#" },
-          { label: "P&L 2026 per Principal — Monthly", url: "#" },
-          { label: "P&L 2026 per Principal — YTD", url: "#" },
-          { label: "P&L 2025 per Principal — Monthly", url: "#" },
-          { label: "P&L 2025 per Principal — YTD", url: "#" },
-          { label: "Balance Sheet", url: "#" },
-          { label: "Accounts Receivable", url: "#" },
-        ],
-      },
+      // TODO: enable once route is implemented
+      // {
+      //   label: "Budget",
+      //   icon: FileBarChart2,
+      //   children: [{ label: "Budget", url: "#" }],
+      // },
+      // TODO: enable once route is implemented
+      // {
+      //   label: "Forecast",
+      //   icon: TrendingUp,
+      //   children: [{ label: "Forecast", url: "#" }],
+      // },
+      // TODO: enable once route is implemented
+      // {
+      //   label: "P&L",
+      //   icon: BarChart3,
+      //   children: [
+      //     { label: "P&L FY2026", url: "#" },
+      //     { label: "P&L FY2025", url: "#" },
+      //     { label: "P&L 2026 per Principal — Monthly", url: "#" },
+      //     { label: "P&L 2026 per Principal — YTD", url: "#" },
+      //     { label: "P&L 2025 per Principal — Monthly", url: "#" },
+      //     { label: "P&L 2025 per Principal — YTD", url: "#" },
+      //     { label: "Balance Sheet", url: "#" },
+      //     { label: "Accounts Receivable", url: "#" },
+      //   ],
+      // },
     ],
   },
   {
@@ -110,23 +117,28 @@ export const nav = [
           { label: "Budget", url: "/upload/budget" },
           { label: "Forecast", url: "/upload/forecast" },
           { label: "P&L", url: "/upload/profit-loss" },
-          { label: "Balance Sheet", url: "#" },
-          { label: "Departmental Budget", url: "#" },
-          { label: "Departmental Forecast", url: "#" },
-          { label: "Departmental Actual", url: "#" },
-          { label: "Previous Year: P&L", url: "#" },
-          { label: "Previous Year: Monthly Principal P&L", url: "#" },
+          // TODO: enable once route is implemented
+          // { label: "Balance Sheet", url: "#" },
+          // { label: "Departmental Budget", url: "#" },
+          // { label: "Departmental Forecast", url: "#" },
+          // { label: "Departmental Actual", url: "#" },
+          // { label: "Previous Year: P&L", url: "#" },
+          // { label: "Previous Year: Monthly Principal P&L", url: "#" },
           { label: "Chart of Accounts", url: "/settings/chart-of-accounts" },
-          { label: "Hours", url: "#" },
+          // TODO: enable once route is implemented
+          // { label: "Hours", url: "#" },
           { label: "Accounts Receivable", url: "/upload/account-receivable" },
-          { label: "AR per Principal", url: "#" },
+          { label: "Consolidation Check", url: "/upload/consolidation" },
+          // TODO: enable once route is implemented
+          // { label: "AR per Principal", url: "#" },
         ],
       },
-      {
-        label: "Audit Log",
-        icon: ScrollText,
-        url: "#",
-      },
+      // TODO: enable once route is implemented
+      // {
+      //   label: "Audit Log",
+      //   icon: ScrollText,
+      //   url: "#",
+      // },
     ],
   },
 ]

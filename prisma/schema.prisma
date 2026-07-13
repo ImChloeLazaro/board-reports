@@ -45,18 +45,18 @@ model User {
   createdAt     DateTime   @default(now())
 
   roleId Int?
-  role   Role?  @relation(fields: [roleId], references: [id])
+  role   Role? @relation(fields: [roleId], references: [id])
 
   accounts Account[]
   sessions Session[]
 
-  preparedReports  Report[] @relation("ReportPreparer")
-  reviewedReports  Report[] @relation("ReportReviewer")
-  approvedReports  Report[] @relation("ReportApprover")
+  preparedReports Report[] @relation("ReportPreparer")
+  reviewedReports Report[] @relation("ReportReviewer")
+  approvedReports Report[] @relation("ReportApprover")
 }
 
 model Account {
-  id                Int    @id @default(autoincrement())
+  id                Int     @id @default(autoincrement())
   userId            String
   type              String
   provider          String
@@ -106,18 +106,19 @@ model Role {
 // ─── Domain models ─────────────────────────────────────────────────────────────
 
 model Report {
-  id              String       @id @default(cuid())
-  type            ReportType
-  companyName     String?
-  reportingMonth  String?
-  status          ReportStatus @default(OPEN)
+  id             String       @id @default(cuid())
+  type           ReportType
+  companyName    String?
+  reportingMonth String?
+  reportBy       String?
+  status         ReportStatus @default(OPEN)
 
   preparerId String?
-  preparer   User?  @relation("ReportPreparer", fields: [preparerId], references: [id])
+  preparer   User?   @relation("ReportPreparer", fields: [preparerId], references: [id])
   reviewerId String?
-  reviewer   User?  @relation("ReportReviewer", fields: [reviewerId], references: [id])
+  reviewer   User?   @relation("ReportReviewer", fields: [reviewerId], references: [id])
   approverId String?
-  approver   User?  @relation("ReportApprover", fields: [approverId], references: [id])
+  approver   User?   @relation("ReportApprover", fields: [approverId], references: [id])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -128,16 +129,17 @@ model Report {
   @@index([status])
   @@index([companyName])
   @@index([reportingMonth])
+  @@index([reportBy])
 }
 
 model ReportRow {
-  id       String @id @default(cuid())
+  id String @id @default(cuid())
 
   reportId String
   report   Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
 
-  rowCode String?
-  rowName String
+  rowCode  String?
+  rowName  String
   // e.g. TRADING_INCOME, COST_OF_SALES, OPERATING_EXPENSES, REVENUE, EXPENSE
   category String?
 
@@ -152,7 +154,7 @@ model ReportRow {
 }
 
 model ReportValue {
-  id    String @id @default(cuid())
+  id String @id @default(cuid())
 
   rowId String
   row   ReportRow @relation(fields: [rowId], references: [id], onDelete: Cascade)

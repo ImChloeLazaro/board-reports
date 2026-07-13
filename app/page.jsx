@@ -7,7 +7,7 @@ export default async function Home() {
   console.log("Session:", session);
   if (!session) redirect("/sign-in");
 
-  redirect("/dashboard");
+  redirect("/dashboards/yoy");
   // return (
   //   <main className="flex min-h-screen flex-col items-center justify-between p-24">
   //     <div className="bg-gray-100 rounded-lg p-4 text-center mb-6">

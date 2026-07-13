@@ -88,6 +88,11 @@ function buildCumulativeMonthly(accounts, budgetMap) {
   });
 }
 
+// Fallback when no upload exists in local storage (e.g. during server
+// prerender, where there is no localStorage). Empty → dashboard renders zeros
+// until the client hydrates with any uploaded data.
+const SAMPLE_ACCOUNTS = [];
+
 export default function YTDPage() {
   const { buckets, totals, revenueItems, cumulativeData } = useMemo(() => {
     const pnl = getUpload("pnl");
