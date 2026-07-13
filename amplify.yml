@@ -12,6 +12,11 @@ frontend:
         - pnpm exec prisma generate
     build:
       commands:
+        # Amplify exposes configured env vars at BUILD time but does NOT inject
+        # them into the Next.js SSR runtime. Write the ones the server needs to
+        # .env.production, which the Next server reads at runtime. (.env* is
+        # gitignored and created fresh here — secrets never enter the repo.)
+        - env | grep -E '^(DATABASE_URL|AUTH_SECRET|AUTH_URL|AUTH_TRUST_HOST|AUTH_GOOGLE_ID|AUTH_GOOGLE_SECRET|AUTH_MICROSOFT_ENTRA_ID_ID|AUTH_MICROSOFT_ENTRA_ID_SECRET|AUTH_MICROSOFT_ENTRA_ID_ISSUER)=' >> .env.production || true
         - pnpm run build
   artifacts:
     # Next.js SSR (WEB_COMPUTE): Amplify reads the .next output.
