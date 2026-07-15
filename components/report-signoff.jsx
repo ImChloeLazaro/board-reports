@@ -44,9 +44,15 @@ const REPORT_CONFIG = {
   FORECAST: { noun: "Forecast", breadcrumb: "Forecast — Sign-off", cardTitle: "Forecast Upload" },
 };
 
-function formatMonth(ym) {
+function formatMonthLong(ym) {
   if (!ym) return null;
   return new Date(ym + "-01").toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+
+// Compact month label for table column headers, e.g. "2025-07" → "Jul 2025".
+function formatMonthShort(ym) {
+  if (!ym) return ym;
+  return new Date(ym + "-01").toLocaleDateString("en-US", { month: "short", year: "numeric" });
 }
 
 // Inline-editable month value cell (TanStack `cell`). Displays the formatted
@@ -271,7 +277,7 @@ export default function ReportSignoff({ user, reportType, useReport, uploadActio
       },
       ...periods.map((p) => ({
         id: p,
-        header: p,
+        header: formatMonthShort(p),
         accessorFn: (row) => {
           const mv = (row.monthlyValues || []).find((m) => m.period === p);
           return mv ? Number(mv.amount) : null;
@@ -457,7 +463,7 @@ export default function ReportSignoff({ user, reportType, useReport, uploadActio
               <CardHeader>
                 <CardTitle className="text-white">Reporting Month</CardTitle>
                 <CardDescription className="text-blue-100">
-                  {isLoading ? "…" : formatMonth(displayMonth) || "-"}
+                  {isLoading ? "…" : formatMonthLong(displayMonth) || "-"}
                 </CardDescription>
               </CardHeader>
             </Card>
