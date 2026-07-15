@@ -28,6 +28,8 @@ import { UploadedReportsDrawer } from "@/components/uploaded-reports-drawer";
 import { Loader2, Info, Upload } from "lucide-react";
 import { toast } from "sonner";
 
+import { fmtAmount } from "@/lib/format";
+
 const CATEGORY_LABELS = {
   TRADING_INCOME: "Trading Income",
   COST_OF_SALES: "Cost of Sales",
@@ -45,6 +47,84 @@ const REPORT_CONFIG = {
 function formatMonth(ym) {
   if (!ym) return null;
   return new Date(ym + "-01").toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+
+// Inline-editable month value cell (TanStack `cell`). Displays the formatted
+// amount; on click it becomes a number input. Commits on blur / Enter, reverts
+// on Escape, and calls `table.options.meta.updateData(rowIndex, columnId, num)`.
+// When `meta.canEdit` is false it renders read-only text.
+function EditableMonthCell({ getValue, row, column, table }) {
+  const raw = getValue();
+  const meta = table.options.meta || {};
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  if (!meta.canEdit) {
+    return <span className="tabular-nums">{raw != null ? fmtAmount(raw) : "—"}</span>;
+  }
+
+  function startEdit() {
+    setDraft(raw != null ? String(raw) : "");
+    setEditing(true);
+  }
+
+  function commit() {
+    setEditing(false);
+    const trimmed = draft.trim();
+    if (trimmed === "") return; // empty → treat as no change
+    const num = Number(trimmed);
+    if (Number.isNaN(num)) {
+      toast.error("Enter a valid number");
+      return;
+    }
+    if (num === (raw ?? null)) return; // unchanged
+    meta.updateData?.(row.index, column.id, num);
+  }
+
+  const display = raw != null ? fmtAmount(raw) : "—";
+
+  if (!editing) {
+    // Border matches the editing state (transparent here) so switching to edit
+    // adds no width. Hover ring is a box-shadow → never affects layout.
+    return (
+      <button
+        type="button"
+        onClick={startEdit}
+        title="Click to edit"
+        className="w-full rounded border border-transparent px-1 text-right tabular-nums hover:bg-blue-50 hover:ring-1 hover:ring-blue-200"
+      >
+        {display}
+      </button>
+    );
+  }
+
+  // The input is absolutely positioned (out of flow), so it can't affect the
+  // column width. An invisible in-flow sizer holds the exact display width, so
+  // the cell/column stays identical whether displaying or editing.
+  return (
+    <span className="relative block">
+      <span aria-hidden className="invisible block px-1 text-right tabular-nums">
+        {display}
+      </span>
+      <input
+        autoFocus
+        type="number"
+        step="0.01"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          } else if (e.key === "Escape") {
+            setEditing(false);
+          }
+        }}
+        className="absolute inset-0 h-full w-full rounded border border-blue-400 bg-white px-1 text-right tabular-nums outline-none focus:ring-1 focus:ring-blue-400 [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-outer-spin-button]:appearance-none"
+      />
+    </span>
+  );
 }
 
 const STATUS_ACTIONS = {
@@ -74,12 +154,14 @@ export default function ReportSignoff({ user, reportType, useReport, uploadActio
   const searchParams = useSearchParams();
   const month = searchParams?.get("month") ?? null;
 
-  const { dbReport, isLoading, saveReport, isSaving, updateStatus, deleteItems, isDeleting } =
+  const { dbReport, isLoading, saveReport, isSaving, updateStatus, deleteItems, isDeleting, updateValue } =
     useReport(month);
 
   const roleName = user?.roleName;
   const canUpload = roleName && !["principal"].includes(roleName);
   const canAct = roleName && !["principal"].includes(roleName);
+  // Editing values mirrors the server-side gate: principals and read-only can't.
+  const canEdit = roleName && !["principal", "read-only"].includes(roleName);
 
   const activeReport = savedReport || dbReport;
 
@@ -124,6 +206,41 @@ export default function ReportSignoff({ user, reportType, useReport, uploadActio
     });
   }, [savedReport, parsedData, dbReport]);
 
+  // Commit an inline month-value edit. Unsaved uploads edit local state only;
+  // saved/stored rows persist to the DB (optimistically) via the hook mutation.
+  const handleUpdateData = useCallback(
+    (rowIndex, columnId, amount) => {
+      const target = tableItems[rowIndex];
+      if (!target) return;
+
+      const patch = (item) => {
+        const mvs = item.monthlyValues || [];
+        const exists = mvs.some((mv) => mv.period === columnId);
+        const monthlyValues = exists
+          ? mvs.map((mv) => (mv.period === columnId ? { ...mv, amount } : mv))
+          : [...mvs, { period: columnId, amount }];
+        return { ...item, monthlyValues };
+      };
+
+      // Unsaved parsed upload: no DB row yet → local only.
+      if (parsedData) {
+        setParsedData((pd) => pd && { ...pd, items: pd.items.map((it) => (it === target ? patch(it) : it)) });
+        return;
+      }
+
+      // Saved report is rendered from local state (shadows the query cache), so
+      // patch it locally too; the row id drives DB persistence below.
+      if (savedReport) {
+        setSavedReport((sr) => sr && { ...sr, items: sr.items.map((it) => (it === target ? patch(it) : it)) });
+      }
+
+      if (target.id) {
+        updateValue?.({ rowId: target.id, columnName: columnId, amount });
+      }
+    },
+    [tableItems, parsedData, savedReport, updateValue]
+  );
+
   // Show the Account No. column only when the data carries account numbers
   // (Budget/Forecast exports do; the P&L export typically does not).
   const hasAccountNo = useMemo(
@@ -159,10 +276,7 @@ export default function ReportSignoff({ user, reportType, useReport, uploadActio
           const mv = (row.monthlyValues || []).find((m) => m.period === p);
           return mv ? Number(mv.amount) : null;
         },
-        cell: ({ getValue }) => {
-          const v = getValue();
-          return v != null ? Number(v).toFixed(2) : "—";
-        },
+        cell: EditableMonthCell,
         meta: { className: "text-right font-mono", cellClassName: "text-right font-mono" },
       }))
     );
@@ -463,6 +577,7 @@ export default function ReportSignoff({ user, reportType, useReport, uploadActio
             getRowId={getRowId}
             onSelectedRowsChange={setSelectedRowKeys}
             enableRowSelection={canAct}
+            meta={{ updateData: handleUpdateData, canEdit }}
           />
         </div>
       )}

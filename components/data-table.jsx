@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
 
-export function DataTable({ columns, data, getRowId, onSelectedRowsChange, enableRowSelection = true, rowSelection: externalRowSelection }) {
+export function DataTable({ columns, data, getRowId, onSelectedRowsChange, enableRowSelection = true, rowSelection: externalRowSelection, meta }) {
   const [internalRowSelection, setInternalRowSelection] = useState({});
   const rowSelection = externalRowSelection ?? internalRowSelection;
   const setRowSelection = externalRowSelection ? onSelectedRowsChange ?? (() => {}) : setInternalRowSelection;
@@ -75,6 +75,7 @@ export function DataTable({ columns, data, getRowId, onSelectedRowsChange, enabl
         }
       : undefined,
     getRowId,
+    meta,
   });
 
   if (!data?.length) return null;

@@ -170,11 +170,18 @@ model ReportValue {
 // ─── Reference data ────────────────────────────────────────────────────────────
 
 model ChartAccount {
-  id                Int      @id @default(autoincrement())
-  accountCode       Int      @unique
-  account           String
-  accountType       String
-  presentationGroup String
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id             Int      @id @default(autoincrement())
+  code           String   @unique // *Code — text (e.g. "199", "PTRN-AUD")
+  reportCode     String? // Report Code (e.g. "REV", "EXP.COS")
+  name           String // *Name
+  reporting      String? // Reporting (custom report group)
+  type           String // *Type (Xero account type)
+  taxCode        String? // *Tax Code (e.g. "GST on Income")
+  description    String? // Description
+  dashboard      Boolean  @default(false) // Dashboard (Yes/No)
+  expenseClaims  Boolean  @default(false) // Expense Claims (Yes/No)
+  enablePayments Boolean  @default(false) // Enable Payments (Yes/No)
+  balance        Decimal? @db.Decimal(18, 2) // Balance (opening balance)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }

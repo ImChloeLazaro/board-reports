@@ -31,10 +31,11 @@ export default async function ChartOfAccountsPage({ searchParams }) {
       const where = query
         ? {
             OR: [
-              { account: { contains: query, mode: "insensitive" } },
-              { accountType: { contains: query, mode: "insensitive" } },
-              { presentationGroup: { contains: query, mode: "insensitive" } },
-              ...(isNaN(Number(query)) ? [] : [{ accountCode: Number(query) }]),
+              { code: { contains: query, mode: "insensitive" } },
+              { name: { contains: query, mode: "insensitive" } },
+              { type: { contains: query, mode: "insensitive" } },
+              { reporting: { contains: query, mode: "insensitive" } },
+              { reportCode: { contains: query, mode: "insensitive" } },
             ],
           }
         : {}
@@ -43,7 +44,7 @@ export default async function ChartOfAccountsPage({ searchParams }) {
         prisma.chartAccount.count({ where }),
         prisma.chartAccount.findMany({
           where,
-          orderBy: { accountCode: "asc" },
+          orderBy: { code: "asc" },
           skip: (currentPage - 1) * ITEMS_PER_PAGE,
           take: ITEMS_PER_PAGE,
         }),

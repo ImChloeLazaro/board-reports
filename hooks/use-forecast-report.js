@@ -2,7 +2,10 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { saveForecastReport, updateForecastReportStatus, deleteForecastItems } from "@/lib/actions/forecast";
+import { updateReportValue } from "@/lib/actions/report-values";
+import { applyValueEdit } from "@/lib/report-cache";
 import { toast } from "sonner";
+import { ImSpinner3 } from "react-icons/im";
 
 export function useForecastReport(month) {
   const queryClient = useQueryClient();
@@ -62,6 +65,27 @@ export function useForecastReport(month) {
     },
   });
 
+  const valueMutation = useMutation({
+    mutationFn: (vars) => updateReportValue(vars),
+    onMutate: async (vars) => {
+      await queryClient.cancelQueries({ queryKey: ["forecast-report", month] });
+      const prev = queryClient.getQueryData(["forecast-report", month]);
+      queryClient.setQueryData(["forecast-report", month], (old) => applyValueEdit(old, vars));
+      const toastId = `value-${vars.rowId}-${vars.columnName}`;
+      toast.loading("Updating value…", {
+        id: toastId,
+        icon: <ImSpinner3 className="size-4 animate-spin text-black" />,
+      });
+      return { prev, toastId };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prev !== undefined) queryClient.setQueryData(["forecast-report", month], ctx.prev);
+      toast.error("Failed to update value", { id: ctx?.toastId, description: err.message });
+    },
+    onSuccess: (_data, _vars, ctx) => toast.success("Update success", { id: ctx?.toastId }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["forecast-report", month] }),
+  });
+
   return {
     dbReport,
     isLoading,
@@ -71,5 +95,7 @@ export function useForecastReport(month) {
     isUpdatingStatus: statusMutation.isPending,
     deleteItems: deleteMutation.mutateAsync,
     isDeleting: deleteMutation.isPending,
+    updateValue: valueMutation.mutate,
+    isUpdatingValue: valueMutation.isPending,
   };
 }

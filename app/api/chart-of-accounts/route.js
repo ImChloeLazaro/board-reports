@@ -11,10 +11,11 @@ export async function GET(request) {
   const where = search
     ? {
         OR: [
-          { account: { contains: search, mode: "insensitive" } },
-          { accountType: { contains: search, mode: "insensitive" } },
-          { presentationGroup: { contains: search, mode: "insensitive" } },
-          ...(isNaN(Number(search)) ? [] : [{ accountCode: Number(search) }]),
+          { code: { contains: search, mode: "insensitive" } },
+          { name: { contains: search, mode: "insensitive" } },
+          { type: { contains: search, mode: "insensitive" } },
+          { reporting: { contains: search, mode: "insensitive" } },
+          { reportCode: { contains: search, mode: "insensitive" } },
         ],
       }
     : {}
@@ -23,7 +24,7 @@ export async function GET(request) {
     prisma.chartAccount.count({ where }),
     prisma.chartAccount.findMany({
       where,
-      orderBy: { accountCode: "asc" },
+      orderBy: { code: "asc" },
       skip: (page - 1) * ITEMS_PER_PAGE,
       take: ITEMS_PER_PAGE,
     }),
