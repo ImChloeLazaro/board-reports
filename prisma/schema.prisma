@@ -169,6 +169,34 @@ model ReportValue {
 
 // ─── Reference data ────────────────────────────────────────────────────────────
 
+// Per-transaction detail behind the P&L (Xero "Account Transactions" export).
+// Powers the client/contact breakdown under Trading Income accounts on the
+// P&L-per-Principal dashboard. `account` comes from the report's section
+// headers; `net` is the amount used for the breakdown.
+model AccountTransaction {
+  id             String    @id @default(cuid())
+  reportingMonth String // "YYYY-MM" — derived from `date`; joins to the dashboard month
+  year           Int
+  month          Int // 1–12
+  date           DateTime?
+  account        String // Trading Income account (section header, exact-name match)
+  source         String?
+  contact        String // client / contact name
+  description    String?
+  reference      String?
+  currency       String?
+  debit          Decimal?  @db.Decimal(18, 2)
+  credit         Decimal?  @db.Decimal(18, 2)
+  net            Decimal   @db.Decimal(18, 2) // amount summed for the breakdown
+  principal      String? // ADE/CK/DAS or "UNASSIGNED" — same domain as Report.reportBy
+  createdAt      DateTime  @default(now())
+
+  @@index([reportingMonth])
+  @@index([principal])
+  @@index([account])
+  @@index([contact])
+}
+
 model ChartAccount {
   id             Int      @id @default(autoincrement())
   code           String   @unique // *Code — text (e.g. "199", "PTRN-AUD")

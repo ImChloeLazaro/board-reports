@@ -128,6 +128,7 @@ export const nav = [
           // TODO: enable once route is implemented
           // { label: "Hours", url: "#" },
           { label: "Accounts Receivable", url: "/upload/account-receivable" },
+          { label: "Account Transactions", url: "/upload/account-transactions" },
           { label: "Consolidation Check", url: "/upload/consolidation" },
           // TODO: enable once route is implemented
           // { label: "AR per Principal", url: "#" },

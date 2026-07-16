@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -51,6 +53,74 @@ function DataRow({ label, byPrincipal, consoValue, codes }) {
         );
       })}
     </TableRow>
+  );
+}
+
+// A Trading Income account row that expands to show its client/contact
+// breakdown (from account transactions) as indented child rows. The chevron
+// only appears when there are transactions for that account in the month.
+function TradingIncomeRow({ label, byPrincipal, consoValue, codes, clients, expanded, onToggle }) {
+  const hasClients = clients.length > 0
+  return (
+    <>
+      <TableRow
+        className={hasClients ? "cursor-pointer" : ""}
+        onClick={hasClients ? onToggle : undefined}
+        aria-expanded={hasClients ? expanded : undefined}
+      >
+        <TableCell className="px-4 py-2">
+          <span className="inline-flex items-center gap-1">
+            {hasClients ? (
+              <ChevronRight className={`size-3.5 shrink-0 text-slate-400 transition-transform ${expanded ? "rotate-90" : ""}`} />
+            ) : (
+              <span className="inline-block w-3.5 shrink-0" />
+            )}
+            {label}
+          </span>
+        </TableCell>
+        {codes.map((code, i) => {
+          const v = code === "CONSO" ? consoValue : byPrincipal[code] ?? 0;
+          return (
+            <TableCell key={`pl-${code}`} className={`px-4 py-2 text-right ${i === 0 ? "border-l" : ""}`}>
+              {fmtAUD(v)}
+            </TableCell>
+          );
+        })}
+        {codes.map((code, i) => {
+          const v = code === "CONSO" ? consoValue : byPrincipal[code] ?? 0;
+          const pct = consoValue ? (v / consoValue) * 100 : null;
+          return (
+            <TableCell key={`co-${code}`} className={`px-4 py-2 text-right ${i === 0 ? "border-l" : ""}`}>
+              {fmtPct(pct)}
+            </TableCell>
+          );
+        })}
+      </TableRow>
+
+      {expanded &&
+        clients.map((c) => (
+          <TableRow key={c.client} className="bg-slate-50/50 text-xs text-slate-600 hover:bg-slate-50">
+            <TableCell className="px-4 py-1 pl-10">{c.client}</TableCell>
+            {codes.map((code, i) => {
+              const v = code === "CONSO" ? c.conso : c.byPrincipal[code] ?? 0;
+              return (
+                <TableCell key={`pl-${code}`} className={`px-4 py-1 text-right ${i === 0 ? "border-l" : ""}`}>
+                  {fmtAUD(v)}
+                </TableCell>
+              );
+            })}
+            {codes.map((code, i) => {
+              const v = code === "CONSO" ? c.conso : c.byPrincipal[code] ?? 0;
+              const pct = c.conso ? (v / c.conso) * 100 : null;
+              return (
+                <TableCell key={`co-${code}`} className={`px-4 py-1 text-right ${i === 0 ? "border-l" : ""}`}>
+                  {fmtPct(pct)}
+                </TableCell>
+              );
+            })}
+          </TableRow>
+        ))}
+    </>
   );
 }
 
@@ -121,8 +191,19 @@ function EmptyState({ month }) {
   );
 }
 
-export default function ProfitLoss({ data, month }) {
+const normAccount = (s) => String(s ?? "").trim().toLowerCase();
+
+export default function ProfitLoss({ data, month, clientBreakdown = {} }) {
+  const [expanded, setExpanded] = useState(() => new Set());
+
   if (!data) return <EmptyState month={month} />;
+
+  const toggleAccount = (name) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      next.has(name) ? next.delete(name) : next.add(name);
+      return next;
+    });
 
   const { subtotals, conso, budgetComparison } = data;
   const codes = [...data.principals.map((p) => p.code), "CONSO"];
@@ -279,12 +360,13 @@ export default function ProfitLoss({ data, month }) {
           </h1>
           <p className="mt-1 text-xs italic text-slate-500">
             P&amp;L = <span className="text-indigo-600">principal&apos;s share in dollars</span> ·
-            Contribution = % of consolidated (CONSO)
+            Contribution = % of consolidated (CONSO) · expand a Trading Income account
+            to see its client breakdown (from account transactions)
           </p>
         </header>
 
         {/* Table */}
-        <div className="rounded-lg ring-1 ring-slate-200">
+        <div className="rounded-lg text-xs ring-1 ring-slate-200">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -339,12 +421,15 @@ export default function ProfitLoss({ data, month }) {
               </TableRow>
 
               {data.tradingIncomeAccounts.map((row) => (
-                <DataRow
+                <TradingIncomeRow
                   key={row.rowName}
                   label={row.rowName}
                   byPrincipal={row.byPrincipal}
                   consoValue={conso.tradingIncomeAccounts[row.rowName] ?? 0}
                   codes={codes}
+                  clients={clientBreakdown[normAccount(row.rowName)] ?? []}
+                  expanded={expanded.has(row.rowName)}
+                  onToggle={() => toggleAccount(row.rowName)}
                 />
               ))}
 

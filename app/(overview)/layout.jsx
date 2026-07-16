@@ -12,7 +12,7 @@ export default function RootLayout({ children }) {
             <AppSidebar />
             <main className="flex flex-col w-full h-screen overflow-hidden">
                 <NavigationHeader /> 
-                <div className="flex-1 overflow-hidden p-3">
+                <div className="flex-1 overflow-hidden p-3 text-sm">
                     <QueryProvider>
                         {children}
                     </QueryProvider>
