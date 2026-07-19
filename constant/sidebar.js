@@ -20,7 +20,7 @@ export const nav = [
         defaultOpen: false,
         children: [
           { label: "Dashboard-YoY (Act + FCT vs Bud)", url: "/dashboards/yoy" },
-          { label: "Dashboard-YoY", url: "/profit-loss" },
+          { label: "Dashboard-YoY", url: "/dashboards/yoy-classic" },
           { label: "Dashboard-Month-on-Month", url: "/dashboards/mom" },
           { label: "Dashboard-YTD", url: "/dashboards/ytd" },
           { label: "Revenue Dashboard A+B", url: "/dashboards/revenue" },
@@ -125,8 +125,7 @@ export const nav = [
           // { label: "Previous Year: P&L", url: "#" },
           // { label: "Previous Year: Monthly Principal P&L", url: "#" },
           { label: "Chart of Accounts", url: "/settings/chart-of-accounts" },
-          // TODO: enable once route is implemented
-          // { label: "Hours", url: "#" },
+          { label: "Revenue & Hours", url: "/upload/revenue-hours" },
           { label: "Accounts Receivable", url: "/upload/account-receivable" },
           { label: "Account Transactions", url: "/upload/account-transactions" },
           { label: "Consolidation Check", url: "/upload/consolidation" },

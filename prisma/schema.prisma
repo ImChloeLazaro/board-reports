@@ -169,6 +169,25 @@ model ReportValue {
 
 // ─── Reference data ────────────────────────────────────────────────────────────
 
+// Analyst "Revenue & Hours" feed: one row per month × principal × business
+// stream, carrying actual/billable hours and revenue. Powers the Revenue &
+// Hours dashboard (per-principal trading income, utilisation, revenue density).
+model RevenueHour {
+  id             String   @id @default(cuid())
+  reportingMonth String // "YYYY-MM" derived from Month-Year
+  fiscalYear     String?
+  principal      String? // CK/ADE/DAS/UNASSIGNED — mapped from analyst names
+  businessStream String // Admin, Bookkeeping, BSS, CFO, Consulting, ATS, …
+  actualHrs      Decimal? @db.Decimal(18, 4)
+  billableHrs    Decimal? @db.Decimal(18, 4)
+  revenue        Decimal? @db.Decimal(18, 2)
+  createdAt      DateTime @default(now())
+
+  @@index([reportingMonth])
+  @@index([principal])
+  @@index([businessStream])
+}
+
 // Per-transaction detail behind the P&L (Xero "Account Transactions" export).
 // Powers the client/contact breakdown under Trading Income accounts on the
 // P&L-per-Principal dashboard. `account` comes from the report's section
