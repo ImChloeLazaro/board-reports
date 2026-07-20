@@ -11,7 +11,8 @@ const LABELS = [
 
 function fiscalYearMonths(yearStart) {
   return LABELS.map((label, i) => {
-    const m = i < 6 ? i + 7 : i - 6
+    // Jul–Dec (i 0–5) → months 7–12; Jan–Jun (i 6–11) → months 1–6.
+    const m = i < 6 ? i + 7 : i - 5
     const y = i < 6 ? yearStart : yearStart + 1
     const value = `${y}-${String(m).padStart(2, "0")}`
     return { value, label: `${label} ${y}` }
