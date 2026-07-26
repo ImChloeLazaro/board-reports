@@ -1,7 +1,8 @@
 "use client"
 
 import { useState, useRef } from "react"
-import { useMutation } from "@tanstack/react-query"
+import { useSearchParams } from "next/navigation"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import * as XLSX from "xlsx"
 import { Button } from "@/components/ui/button"
@@ -16,6 +17,8 @@ import {
 } from "@/components/ui/table"
 import { fmtAmount, fmtMonthYear } from "@/lib/format"
 import { replaceRevenueHours } from "@/lib/actions/revenue-hours"
+import { getRevenueHoursSummary, deleteRevenueHoursMonth, getRevenueHoursRows } from "@/lib/actions/uploaded-datasets"
+import { UploadedMonthsDrawer } from "@/components/uploaded-months-drawer"
 import { Upload, Download, Loader2, Info } from "lucide-react"
 
 const TEMPLATE_HEADERS = ["Fiscal Year", "Month-Year", "Principal", "Business Stream", "Actual Hrs", "Billable Hrs", "Revenue"]
@@ -88,6 +91,25 @@ export default function RevenueHoursUpload({ canUpload }) {
   const [parsed, setParsed] = useState(null)
   const [error, setError] = useState(null)
   const [fileName, setFileName] = useState("")
+
+  // A month picked from the "Uploaded Files" drawer (?month=YYYY-MM) loads that
+  // month's stored rows as a read-only summary, mirroring the budget upload.
+  const searchParams = useSearchParams()
+  const selectedMonth = searchParams.get("month")
+  const { data: storedData, isFetching: storedLoading } = useQuery({
+    queryKey: ["revenue-hours-rows", selectedMonth],
+    queryFn: () => getRevenueHoursRows(selectedMonth),
+    enabled: Boolean(selectedMonth),
+  })
+  const storedRows = storedData?.rows ?? []
+  const storedTotals = storedRows.reduce(
+    (t, r) => ({
+      actualHrs: t.actualHrs + (r.actualHrs || 0),
+      billableHrs: t.billableHrs + (r.billableHrs || 0),
+      revenue: t.revenue + (r.revenue || 0),
+    }),
+    { actualHrs: 0, billableHrs: 0, revenue: 0 },
+  )
 
   const importMutation = useMutation({
     mutationFn: (rows) => replaceRevenueHours(rows),
@@ -201,9 +223,19 @@ export default function RevenueHoursUpload({ canUpload }) {
             populate the Revenue &amp; Hours dashboard.
           </p>
         </div>
-        <Button variant="outline" onClick={handleTemplate}>
-          <Download className="size-4 mr-1" /> Template
-        </Button>
+        <div className="flex items-center gap-2">
+          <UploadedMonthsDrawer
+            title="Revenue & Hours by Month"
+            fetchAction={getRevenueHoursSummary}
+            deleteAction={deleteRevenueHoursMonth}
+            viewBase="/upload/revenue-hours"
+            unit="rows"
+            metricLabel="Revenue"
+          />
+          <Button variant="outline" onClick={handleTemplate}>
+            <Download className="size-4 mr-1" /> Template
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-start gap-2 rounded-md border border-dashed p-3 text-xs text-slate-600">
@@ -228,6 +260,57 @@ export default function RevenueHoursUpload({ canUpload }) {
       )}
 
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-md px-3 py-2">{error}</p>}
+
+      {selectedMonth && !parsed && (
+        <div className="rounded-xl border border-indigo-200 overflow-hidden">
+          <div className="flex items-center justify-between border-b bg-indigo-50 px-4 py-2">
+            <p className="text-sm font-semibold text-indigo-900">
+              Currently stored — {fmtMonthYear(selectedMonth)}
+            </p>
+            {storedLoading && <Loader2 className="size-4 animate-spin text-indigo-500" />}
+          </div>
+          {!storedLoading && storedRows.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-slate-500">
+              No Revenue &amp; Hours rows stored for this month.
+            </p>
+          ) : (
+            <div className="max-h-[45vh] overflow-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Principal</TableHead>
+                    <TableHead>Business Stream</TableHead>
+                    <TableHead className="text-right">Actual Hrs</TableHead>
+                    <TableHead className="text-right">Billable Hrs</TableHead>
+                    <TableHead className="text-right">Revenue</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {storedRows.map((r, i) => (
+                    <TableRow key={i}>
+                      <TableCell>{r.principal}</TableCell>
+                      <TableCell>{r.businessStream}</TableCell>
+                      <TableCell className="text-right font-mono">{fmtAmount(r.actualHrs)}</TableCell>
+                      <TableCell className="text-right font-mono">{fmtAmount(r.billableHrs)}</TableCell>
+                      <TableCell className="text-right font-mono">{fmtAmount(r.revenue)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+                <tfoot>
+                  <TableRow className="bg-emerald-50 font-bold text-emerald-800 hover:bg-emerald-50">
+                    <TableCell colSpan={2} className="px-3 py-2">
+                      Total ({storedRows.length} rows)
+                    </TableCell>
+                    <TableCell className="text-right font-mono">{fmtAmount(storedTotals.actualHrs)}</TableCell>
+                    <TableCell className="text-right font-mono">{fmtAmount(storedTotals.billableHrs)}</TableCell>
+                    <TableCell className="text-right font-mono">{fmtAmount(storedTotals.revenue)}</TableCell>
+                  </TableRow>
+                </tfoot>
+              </Table>
+            </div>
+          )}
+        </div>
+      )}
 
       {parsed && (
         <div className="rounded-xl border overflow-hidden">

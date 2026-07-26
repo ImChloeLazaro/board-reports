@@ -19,14 +19,17 @@ function fiscalYearMonths(yearStart) {
   })
 }
 
-function defaultMonth() {
+function currentCalendarMonth() {
   const now = new Date()
   const y = now.getFullYear()
   const m = String(now.getMonth() + 1).padStart(2, "0")
   return `${y}-${m}`
 }
 
-export function ReportingMonth() {
+// `latestMonth` is the newest month that actually has data (resolved on the
+// server). We default the selector to it — not the current calendar month —
+// so the dropdown lands on a populated month instead of a future empty one.
+export function ReportingMonth({ latestMonth = null }) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -35,7 +38,7 @@ export function ReportingMonth() {
   // navigation is still in flight (searchParams only updates once it lands).
   const [pending, setPending] = useState(null)
 
-  const current = searchParams?.get("month") ?? defaultMonth()
+  const current = searchParams?.get("month") ?? latestMonth ?? currentCalendarMonth()
 
   const createQueryString = useCallback(
     (name, value) => {

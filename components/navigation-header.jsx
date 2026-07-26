@@ -16,12 +16,18 @@ import { SidebarTrigger } from "./ui/sidebar"
 
 import { handleSignOut } from "@/actions/auth"
 import { ReportingMonth } from "@/components/reporting-month"
+import { getLatestPLReportingMonth } from "@/lib/data/pl-per-principal"
 
 const NavigationHeader = async () => {
 
   const session = await auth();
   if (!session) redirect("/sign-in");
   if (session.user?.status === "BLOCKED") redirect("/banned");
+
+  // Default the month selector to the newest month with actual data, so
+  // dashboards don't open on a future/empty month (e.g. the current calendar
+  // month when data only runs to the prior month).
+  const latestMonth = await getLatestPLReportingMonth();
 
   return (
     <header>
@@ -34,7 +40,7 @@ const NavigationHeader = async () => {
           </div>
         </div>
         <aside className="flex items-center gap-3">
-          <ReportingMonth />
+          <ReportingMonth latestMonth={latestMonth} />
           <div className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-1.5">
             <span className="text-xs text-muted-foreground">Signed in as</span>
             <DropdownMenu>

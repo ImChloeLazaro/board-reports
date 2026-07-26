@@ -24,6 +24,7 @@ export const nav = [
           { label: "Dashboard-Month-on-Month", url: "/dashboards/mom" },
           { label: "Dashboard-YTD", url: "/dashboards/ytd" },
           { label: "Revenue Dashboard A+B", url: "/dashboards/revenue" },
+          { label: "Dashboard-Subscription", url: "/dashboards/subscriptions" },
         ],
       },
       {
@@ -126,6 +127,7 @@ export const nav = [
           // { label: "Previous Year: Monthly Principal P&L", url: "#" },
           { label: "Chart of Accounts", url: "/settings/chart-of-accounts" },
           { label: "Revenue & Hours", url: "/upload/revenue-hours" },
+          { label: "Subscriptions", url: "/upload/subscriptions" },
           { label: "Accounts Receivable", url: "/upload/account-receivable" },
           { label: "Account Transactions", url: "/upload/account-transactions" },
           { label: "Consolidation Check", url: "/upload/consolidation" },

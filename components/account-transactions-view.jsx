@@ -1,7 +1,8 @@
 "use client"
 
 import { useState, useRef } from "react"
-import { useMutation } from "@tanstack/react-query"
+import { useSearchParams } from "next/navigation"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import * as XLSX from "xlsx"
 import { Button } from "@/components/ui/button"
@@ -16,6 +17,8 @@ import {
 } from "@/components/ui/table"
 import { fmtAmount, fmtMonthYear } from "@/lib/format"
 import { replaceAccountTransactions } from "@/lib/actions/account-transactions"
+import { getAccountTransactionsSummary, deleteAccountTransactionsMonth, getAccountTransactionsRows } from "@/lib/actions/uploaded-datasets"
+import { UploadedMonthsDrawer } from "@/components/uploaded-months-drawer"
 import { Upload, Download, Loader2, Info } from "lucide-react"
 
 // Template mirrors the Xero "Account Transactions" export: title rows, a header
@@ -116,6 +119,17 @@ export default function AccountTransactionsView({ canUpload }) {
     },
     onError: (err) => toast.error("Import failed", { description: err.message }),
   })
+
+  // Month picked from the "Uploaded Files" drawer → read-only stored summary.
+  const searchParams = useSearchParams()
+  const selectedMonth = searchParams.get("month")
+  const { data: storedData, isFetching: storedLoading } = useQuery({
+    queryKey: ["account-transactions-rows", selectedMonth],
+    queryFn: () => getAccountTransactionsRows(selectedMonth),
+    enabled: Boolean(selectedMonth),
+  })
+  const storedRows = storedData?.rows ?? []
+  const storedNet = storedRows.reduce((s, r) => s + (r.net || 0), 0)
 
   function handleTemplate() {
     const ws = XLSX.utils.aoa_to_sheet(TEMPLATE_AOA)
@@ -220,6 +234,14 @@ export default function AccountTransactionsView({ canUpload }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <UploadedMonthsDrawer
+            title="Account Transactions by Month"
+            fetchAction={getAccountTransactionsSummary}
+            deleteAction={deleteAccountTransactionsMonth}
+            viewBase="/upload/account-transactions"
+            unit="transactions"
+            metricLabel="Net"
+          />
           <Button variant="outline" onClick={handleTemplate}>
             <Download className="size-4 mr-1" /> Template
           </Button>
@@ -249,6 +271,62 @@ export default function AccountTransactionsView({ canUpload }) {
       )}
 
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-md px-3 py-2">{error}</p>}
+
+      {selectedMonth && !parsed && (
+        <div className="rounded-xl border border-indigo-200 overflow-hidden">
+          <div className="flex items-center justify-between border-b bg-indigo-50 px-4 py-2">
+            <p className="text-sm font-semibold text-indigo-900">
+              Currently stored — {fmtMonthYear(selectedMonth)}
+            </p>
+            {storedLoading && <Loader2 className="size-4 animate-spin text-indigo-500" />}
+          </div>
+          {!storedLoading && storedRows.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-slate-500">
+              No transactions stored for this month.
+            </p>
+          ) : (
+            <>
+              <div className="max-h-[45vh] overflow-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Account</TableHead>
+                      <TableHead>Contact</TableHead>
+                      <TableHead>Reference</TableHead>
+                      <TableHead>Principal</TableHead>
+                      <TableHead className="text-right">Net</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {storedRows.slice(0, 100).map((r, i) => (
+                      <TableRow key={i}>
+                        <TableCell>{r.account}</TableCell>
+                        <TableCell>{r.contact}</TableCell>
+                        <TableCell className="text-xs text-slate-500">{r.reference}</TableCell>
+                        <TableCell>{r.principal}</TableCell>
+                        <TableCell className="text-right font-mono">{fmtAmount(r.net)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                  <tfoot>
+                    <TableRow className="bg-emerald-50 font-bold text-emerald-800 hover:bg-emerald-50">
+                      <TableCell colSpan={4} className="px-3 py-2">
+                        Total net ({storedRows.length} transactions)
+                      </TableCell>
+                      <TableCell className="text-right font-mono">{fmtAmount(storedNet)}</TableCell>
+                    </TableRow>
+                  </tfoot>
+                </Table>
+              </div>
+              {storedRows.length > 100 && (
+                <p className="border-t py-2 text-center text-xs text-gray-400">
+                  Showing 100 of {storedRows.length} transactions
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {parsed && (
         <div className="rounded-xl border overflow-hidden">

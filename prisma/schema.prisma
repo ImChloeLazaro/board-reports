@@ -169,6 +169,27 @@ model ReportValue {
 
 // ─── Reference data ────────────────────────────────────────────────────────────
 
+// Subscription cost model (from the monthly "Aretex Internal Cost" worksheet):
+// one row per subscription line × month, carrying the AUD monthly amount plus
+// grouping attributes. Powers the Subscriptions dashboard.
+model Subscription {
+  id               String   @id @default(cuid())
+  fiscalYear       String?
+  area             String // category (Business Systems, IT Operations, …)
+  vendor           String // subscription group (Xero, Atlassian, Google, …)
+  description      String?
+  frequency        String? // Monthly, Annual, …
+  currency         String? // natural currency
+  plClassification String? // Operating Expenses / Cost of Sales
+  month            String // "YYYY-MM"
+  amount           Decimal  @db.Decimal(18, 2) // AUD amount for the month
+  createdAt        DateTime @default(now())
+
+  @@index([month])
+  @@index([vendor])
+  @@index([area])
+}
+
 // Analyst "Revenue & Hours" feed: one row per month × principal × business
 // stream, carrying actual/billable hours and revenue. Powers the Revenue &
 // Hours dashboard (per-principal trading income, utilisation, revenue density).
