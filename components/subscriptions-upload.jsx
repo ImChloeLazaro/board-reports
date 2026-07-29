@@ -187,15 +187,16 @@ function parseTransactions(rows, headerIdx) {
     .filter((l) => l.months.length);
 }
 
-// Template month columns Jul-26 … Jun-27.
-const TEMPLATE_MONTHS = Array.from({ length: 12 }, (_, i) => {
-  const mm = ((6 + i) % 12) + 1;
-  const yy = mm >= 7 ? 26 : 27;
-  const label = Object.keys(MONTHS).find((k) => MONTHS[k] === mm);
-  return `${label[0].toUpperCase()}${label.slice(1)}-${yy}`;
-});
-const TEMPLATE_HEADERS = ["Area", "Vendor", "Frequency", "Currency", "Monthly AU", ...TEMPLATE_MONTHS, "P&L Classification"];
-const TEMPLATE_EXAMPLE = ["IT Operations", "Atlassian", "Monthly", "AUD", 2689, ...TEMPLATE_MONTHS.map(() => 2689), "Operating Expenses"];
+// Template mirrors the transactions export the parser reads: month comes from
+// Date and amount = Debit (AUD) − Credit (AUD), grouped per Vendor.
+const TEMPLATE_HEADERS = [
+  "Date", "Source", "Contact", "Description", "Reference", "Currency",
+  "Debit (Source)", "Credit (Source)", "Debit (AUD)", "Credit (AUD)", "Account", "Vendor",
+];
+const TEMPLATE_ROWS = [
+  ["01 Jul 2025", "Bill", "Atlassian Pty Ltd", "Jira subscription", "INV-001", "USD", 33.5, 0, 50.3, 0, "Subscriptions", "Atlassian"],
+  ["15 Jul 2025", "Bill", "JumpCloud Inc", "Directory (annual)", "INV-114", "AUD", 617.29, 0, 617.29, 0, "IT Operations", "JumpCloud"],
+];
 
 export default function SubscriptionsUpload({ canUpload }) {
   const fileRef = useRef(null);
@@ -227,9 +228,9 @@ export default function SubscriptionsUpload({ canUpload }) {
   const storedTotal = storedRows.reduce((s, r) => s + (r.amount || 0), 0);
 
   function handleTemplate() {
-    const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, TEMPLATE_EXAMPLE]);
+    const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, ...TEMPLATE_ROWS]);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Subscriptions");
+    XLSX.utils.book_append_sheet(wb, ws, "Account Transactions");
     XLSX.writeFile(wb, "subscriptions-template.xlsx");
   }
 
