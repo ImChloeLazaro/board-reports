@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useRef } from "react"
-import { useSearchParams } from "next/navigation"
+import { useSearchParams, useRouter } from "next/navigation"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import * as XLSX from "xlsx"
@@ -16,10 +16,10 @@ import {
   TableCell,
 } from "@/components/ui/table"
 import { fmtAmount, fmtMonthYear } from "@/lib/format"
-import { replaceRevenueHours } from "@/lib/actions/revenue-hours"
+import { replaceRevenueHours, syncRevenueHoursFromApi } from "@/lib/actions/revenue-hours"
 import { getRevenueHoursSummary, deleteRevenueHoursMonth, getRevenueHoursRows } from "@/lib/actions/uploaded-datasets"
 import { UploadedMonthsDrawer } from "@/components/uploaded-months-drawer"
-import { Upload, Download, Loader2, Info } from "lucide-react"
+import { Upload, Download, Loader2, Info, RefreshCw } from "lucide-react"
 
 const TEMPLATE_HEADERS = ["Fiscal Year", "Month-Year", "Principal", "Business Stream", "Actual Hrs", "Billable Hrs", "Revenue"]
 const TEMPLATE_EXAMPLE = ["FY26", "Jul-2025", "ADE", "Bookkeeping", 4440.77, 3868.01, 126071.0]
@@ -86,11 +86,24 @@ function mapPrincipal(v) {
   return PRINCIPAL_ALIASES[s.toLowerCase()] || s.toUpperCase()
 }
 
-export default function RevenueHoursUpload({ canUpload }) {
+export default function RevenueHoursUpload({ canUpload, apiEnabled = false }) {
+  const router = useRouter()
   const fileRef = useRef(null)
   const [parsed, setParsed] = useState(null)
   const [error, setError] = useState(null)
   const [fileName, setFileName] = useState("")
+
+  // One-click import of the whole feed from the mock Revenue API into the DB.
+  const syncMutation = useMutation({
+    mutationFn: () => syncRevenueHoursFromApi(null),
+    onSuccess: (result) => {
+      toast.success(`Synced ${result.count} rows from the Revenue API`, {
+        description: `Months: ${result.months.map(fmtMonthYear).join(", ")}`,
+      })
+      router.refresh()
+    },
+    onError: (err) => toast.error("Sync failed", { description: err.message }),
+  })
 
   // A month picked from the "Uploaded Files" drawer (?month=YYYY-MM) loads that
   // month's stored rows as a read-only summary, mirroring the budget upload.
@@ -224,6 +237,20 @@ export default function RevenueHoursUpload({ canUpload }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {apiEnabled && canUpload && (
+            <Button
+              variant="outline"
+              onClick={() => syncMutation.mutate()}
+              disabled={syncMutation.isPending}
+              className="border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              {syncMutation.isPending ? (
+                <><Loader2 className="size-4 mr-1 animate-spin" /> Syncing…</>
+              ) : (
+                <><RefreshCw className="size-4 mr-1" /> Sync from API</>
+              )}
+            </Button>
+          )}
           <UploadedMonthsDrawer
             title="Revenue & Hours by Month"
             fetchAction={getRevenueHoursSummary}

@@ -127,13 +127,13 @@ export default function YoYDashboard({ data, month }) {
   ];
 
   return (
-    <div className="h-svh space-y-4 overflow-y-auto p-4 pb-24">
+    <div className="h-svh space-y-4 overflow-y-auto p-4 pb-24 text-xs">
       <div className="mx-auto max-w-7xl space-y-4">
         {/* Hero */}
         <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
           <div className="rounded-lg bg-linear-to-r from-indigo-950 to-blue-800 p-4 text-white shadow-sm">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-indigo-200">Full-Year Net Profit</p>
-            <p className="mt-0.5 text-xl font-bold tracking-tight">{fmtCurrency(netProfit)}</p>
+            <p className="mt-0.5 text-lg font-bold tracking-tight">{fmtCurrency(netProfit)}</p>
             {vsBudgetPct != null && (
               <span
                 className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -171,7 +171,7 @@ export default function YoYDashboard({ data, month }) {
             <Card key={kpi.label} className="gap-0 py-3">
               <CardHeader className="px-4 pb-1">
                 <CardDescription className="text-[10px] font-semibold uppercase tracking-wide">{kpi.label}</CardDescription>
-                <CardTitle className="text-base font-bold text-indigo-900">{kpi.value}</CardTitle>
+                <CardTitle className="text-sm font-bold text-indigo-900">{kpi.value}</CardTitle>
               </CardHeader>
               {kpi.meta && (
                 <CardContent className="px-4 text-[11px] text-muted-foreground">{kpi.meta}</CardContent>
@@ -181,7 +181,7 @@ export default function YoYDashboard({ data, month }) {
         </div>
 
         {/* Table */}
-        <div className="rounded-xl bg-white p-3 text-xs shadow-sm ring-1 ring-slate-200">
+        <div className="rounded-xl bg-white p-3 text-[11px] shadow-sm ring-1 ring-slate-200">
           <header className="mb-3">
             <h1 className="text-sm font-bold tracking-wide text-indigo-900">
               {data.fyLabel} P&amp;L — ACTUAL + FORECAST VS FULL-YEAR BUDGET
@@ -193,7 +193,7 @@ export default function YoYDashboard({ data, month }) {
           </header>
 
           <div className="rounded-lg ring-1 ring-slate-200">
-            <Table>
+            <Table className="text-[11px]">
               <TableHeader>
                 <TableRow className="bg-slate-50 hover:bg-slate-50">
                   {["Account", "Forecast", "Budget", "Fav/Unfav", "Fav/Unfav %", data.priorFyLabel, `Inc/Dec vs ${data.priorFyShort}`, "Inc/Dec %"].map(
