@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import prisma from "@/lib/db"
 import RevenueHoursUpload from "@/components/revenue-hours-upload"
+import { isRevenueApiEnabled } from "@/lib/data/revenue-hours-api"
 
 export const metadata = {
   title: "Revenue & Hours Upload",
@@ -20,7 +21,7 @@ export default async function RevenueHoursUploadPage() {
 
   return (
     <div className="p-6">
-      <RevenueHoursUpload canUpload={canUpload} />
+      <RevenueHoursUpload canUpload={canUpload} apiEnabled={isRevenueApiEnabled()} />
     </div>
   )
 }

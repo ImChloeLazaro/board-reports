@@ -97,6 +97,7 @@ export default function RevenueHoursDashboard({ data, month }) {
   const columns = [...codes, "CONSO"];
   const monthLabel = fmtMonthYear(data.reportingMonth);
   const asPct = (v) => (v == null ? "—" : fmtPct(v * 100));
+  const isLive = data.source === "api";
 
   // Split streams into Trading Income vs Other Income and subtotal each.
   const tradingStreams = streams.filter((s) => TRADING_INCOME_STREAMS.has(normStream(s)));
@@ -113,39 +114,52 @@ export default function RevenueHoursDashboard({ data, month }) {
     { label: "Total Revenue", value: fmtCurrency(revenueTotals.CONSO) },
     { label: "Actual Hours", value: fmtAmount(hours.actual.CONSO) },
     { label: "Billable Hours", value: fmtAmount(hours.billable.CONSO) },
+    { label: "Productivity Hours", value: fmtAmount(hours.productivity.CONSO) },
     { label: "Utilisation", value: asPct(hours.utilisation.CONSO) },
+    { label: "Recovery Rate", value: asPct(hours.recoveryRate.CONSO) },
   ];
 
   return (
-    <div className="h-svh space-y-4 overflow-y-auto p-4 pb-24">
+    <div className="h-svh space-y-4 overflow-y-auto p-4 pb-24 text-xs">
       <div className="mx-auto max-w-7xl space-y-4">
         {/* KPI cards */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {kpis.map((kpi) => (
             <Card key={kpi.label} className="gap-0 py-3">
               <CardHeader className="px-4 pb-1">
                 <CardDescription className="text-[10px] font-semibold uppercase tracking-wide">
                   {kpi.label}
                 </CardDescription>
-                <CardTitle className="text-lg font-bold text-indigo-900">{kpi.value}</CardTitle>
+                <CardTitle className="text-sm font-bold text-indigo-900">{kpi.value}</CardTitle>
               </CardHeader>
             </Card>
           ))}
         </div>
 
         {/* Revenue & Hours table */}
-        <div className="rounded-xl bg-white p-3 text-xs shadow-sm ring-1 ring-slate-200">
+        <div className="rounded-xl bg-white p-3 text-[11px] shadow-sm ring-1 ring-slate-200">
           <header className="mb-3">
-            <h1 className="text-sm font-bold tracking-wide text-indigo-900">
-              REVENUE &amp; HOURS — {monthLabel?.toUpperCase()}
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm font-bold tracking-wide text-indigo-900">
+                REVENUE &amp; HOURS — {monthLabel?.toUpperCase()}
+              </h1>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+                  isLive ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"
+                }`}
+                title={isLive ? "Fed live from the Revenue API" : "From uploaded data in the database"}
+              >
+                <span className={`size-1.5 rounded-full ${isLive ? "bg-emerald-500" : "bg-slate-400"}`} />
+                {isLive ? "Live API" : "Database"}
+              </span>
+            </div>
             <p className="text-[11px] italic text-slate-500">
-              Per-principal revenue by business stream · hours &amp; utilisation · revenue per hour
+              Per-principal revenue by business stream · hours, utilisation &amp; recovery · revenue per hour
             </p>
           </header>
 
           <div className="rounded-lg ring-1 ring-slate-200">
-            <Table>
+            <Table className="text-[11px]">
               <TableHeader>
                 <TableRow className="bg-slate-50 hover:bg-slate-50">
                   <TableHead className="w-[34%] border-b px-3 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
@@ -189,7 +203,9 @@ export default function RevenueHoursDashboard({ data, month }) {
                 <SectionHeader label="Hours" span={columns.length + 1} />
                 <ValueRow label="Actual Hours" values={hours.actual} columns={columns} format={fmtAmount} />
                 <ValueRow label="Billable Hours" values={hours.billable} columns={columns} format={fmtAmount} />
+                <ValueRow label="Productivity Hours" values={hours.productivity} columns={columns} format={fmtAmount} />
                 <ValueRow label="Utilisation" values={hours.utilisation} columns={columns} format={asPct} />
+                <ValueRow label="Recovery Rate" values={hours.recoveryRate} columns={columns} format={asPct} />
 
                 {/* Revenue per hour */}
                 <SectionHeader label="Revenue per Hour" span={columns.length + 1} />

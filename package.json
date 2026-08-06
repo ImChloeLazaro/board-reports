@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "mock-api": "node --env-file=.env server/index.js",
     "postinstall": "prisma generate"
   },
   "dependencies": {
