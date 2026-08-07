@@ -109,6 +109,7 @@ export const nav = [
         children: [
           { label: "Chart of Accounts", url: "/settings/chart-of-accounts" },
           { label: "Users", url: "/settings/roles" },
+          { label: "Audit Logs", url: "/settings/audit-logs", adminOnly: true },
         ],
       },
       {

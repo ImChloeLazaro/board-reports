@@ -32,6 +32,42 @@ enum ReportType {
   FORECAST
 }
 
+enum AuditAction {
+  CREATE
+  UPLOAD
+  UPDATE
+  STATUS_CHANGE
+  DELETE
+  SYNC
+  VIEW
+}
+
+// ─── Audit log ───────────────────────────────────────────────────────────────
+
+// Append-only trail of who changed what and when. The actor is denormalized
+// (no FK) so entries survive user deletion and never require a join to render.
+model AuditLog {
+  id         String      @id @default(cuid())
+  action     AuditAction
+  entityType String // "Report" | "RevenueHour" | "Subscription" | "AccountTransaction" | "User" | ...
+  entityId   String? // affected record id or month key, when applicable
+  summary    String? // human-readable one-liner
+  changes    Json? // structured field-level before/after
+  metadata   Json? // extra context (row counts, months, filename, …)
+
+  actorId    String?
+  actorName  String?
+  actorEmail String?
+  actorRole  String?
+
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId])
+  @@index([action])
+  @@index([entityType])
+}
+
 // ─── Auth models ───────────────────────────────────────────────────────────────
 
 model User {

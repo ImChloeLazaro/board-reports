@@ -65,9 +65,27 @@ function saveCollapsibleState(state) {
   } catch { /* quota exceeded — ignore */ }
 }
 
-export function AppSidebar() {
+// Hide admin-only nav items from non-admins. Filters children too, and drops a
+// parent group entirely if all its children were admin-only.
+function visibleNav(isAdmin) {
+  const allow = (item) => isAdmin || !item.adminOnly
+  return nav
+    .map((group) => ({
+      ...group,
+      items: group.items
+        .filter(allow)
+        .map((item) =>
+          item.children ? { ...item, children: item.children.filter(allow) } : item,
+        )
+        .filter((item) => !item.children || item.children.length > 0),
+    }))
+    .filter((group) => group.items.length > 0)
+}
+
+export function AppSidebar({ isAdmin = false }) {
   const pathname = usePathname()
   const [openGroups, setOpenGroups] = useState({})
+  const groups = visibleNav(isAdmin)
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -109,7 +127,7 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        {nav.map((group) => (
+        {groups.map((group) => (
           <SidebarGroup key={group.section}>
             <SidebarGroupLabel>{group.section}</SidebarGroupLabel>
             <SidebarMenu>
